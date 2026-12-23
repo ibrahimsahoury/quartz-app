@@ -198,28 +198,53 @@ async function logOut(supabase, session, storage) {
 // ──────────────────────────────────────────────────────────────────────
 // Supabase gives at most this many rows in one answer.
 const PAGE_ROWS = 1000;
+const MOST_TRIES = 5;
+const CHANGING_TEXT = 'تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.';
 
-// Every row of a table or a view. `orderBy` must end with a column that never repeats, so no row falls between two pages.
-// e.g. readRows('customers', { columns: 'id, name', orderBy: ['sort_order', 'id'] })
-async function readRows(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query } = {}) {
+// One answer of Supabase: the rows from this place on.
+async function readPage(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query }, from) {
+  let query = filter(supabase.from(source).select(columns));
+  for (const column of orderBy) {
+    query = query.order(column);
+  }
+  const { data, error, status } = await query.range(from, from + PAGE_ROWS - 1);
+  if (error) {
+    throw readableError(error, status);
+  }
+  if (data === null) {   // the answer was cut on its way
+    throw new ActionError(NO_INTERNET_TEXT, true);
+  }
+  return data;
+}
+
+// → all rows, or null when they moved between two pages: a row was added or deleted before them. So that this is seen, each page begins
+// with the last row of the one before.
+async function readPages(supabase, source, options) {
   const rows = [];
   while (true) {
-    let query = filter(supabase.from(source).select(columns));
-    for (const column of orderBy) {
-      query = query.order(column);
+    const from = Math.max(rows.length - 1, 0);
+    const page = await readPage(supabase, source, options, from);
+    const hasMoved = rows.length > 0 && JSON.stringify(page[0]) !== JSON.stringify(rows.at(-1));
+    if (hasMoved) {
+      return null;
     }
-    const { data, error, status } = await query.range(rows.length, rows.length + PAGE_ROWS - 1);
-    if (error) {
-      throw readableError(error, status);
-    }
-    if (data === null) {   // the answer was cut on its way
-      throw new ActionError(NO_INTERNET_TEXT, true);
-    }
-    rows.push(...data);
-    if (data.length < PAGE_ROWS) {
+    rows.push(...page.slice(rows.length - from));
+    if (page.length < PAGE_ROWS) {
       return rows;
     }
   }
+}
+
+// Every row of a table or a view, each once. `orderBy` must end with a column that never repeats.
+// e.g. readRows('customers', { columns: 'id, name', orderBy: ['sort_order', 'id'] })
+async function readRows(supabase, source, options = {}) {
+  for (let tries = 0; tries < MOST_TRIES; tries += 1) {
+    const rows = await readPages(supabase, source, options);
+    if (rows !== null) {
+      return rows;
+    }
+  }
+  throw new ActionError(CHANGING_TEXT);
 }
 
 // The ids travel in the address of the request, and an address has a limit.
