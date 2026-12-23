@@ -14,12 +14,15 @@ import { removeAllFromPhone } from './phone-store.js';
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT IS ON THE PHONE
 // ──────────────────────────────────────────────────────────────────────
-const PROGRAM_COPY = 'quartz-program';   // shell/service-worker.js gives the files from here
+const PROGRAM_COPY = 'quartz-program';        // shell/service-worker.js gives the files from here
+export const LOGIN_COPY = 'quartz-login';     // and those of the login page from here: it fills this one itself
 const VERSION_FILE = 'version.json';
-export const PROGRAM_PAGE = 'program/app/index.html';
-export const LOGIN_PLACE  = '../../';   // from the program's page back to the open login page
 
-const addressOf = (path) => new URL(`program/${path}`, document.baseURI).href;
+// The address that everybody is given: the login page. Every page tells how far above itself it is (data-home)
+export const HOME = new URL(document.documentElement.dataset.home, document.baseURI).href;
+export const PROGRAM_PAGE = `${HOME}program/app/index.html`;
+
+const addressOf = (path) => `${HOME}program/${path}`;
 
 // The version that is whole on this phone, or null
 export async function keptVersion() {
@@ -102,9 +105,9 @@ export async function keepVersion(connection, version, onProgress) {
 const OUR_KEYS  = 'quartz.';   // how each of ours begins: other programs of this address have theirs in the same place
 const TAKEN_KEY = 'quartz.program-taken';
 
-// What belongs to the phone and stays: the secret that the owner approved it by, how he signs in, and what he answered about notifications.
-// The session ends by signing out, right after.
-const KEYS_OF_PHONE = ['quartz.device', 'quartz.session', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked', 'quartz.push'];
+// What belongs to the phone and stays: the secret that the owner approved it by, how he signs in, what he answered about notifications, and
+// the name and the picture of the app. The session ends by signing out, right after.
+const KEYS_OF_PHONE = ['quartz.device', 'quartz.session', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked', 'quartz.push', 'quartz.look'];
 
 // The owner stopped the program for everybody: it goes from this phone, with all the work on it.
 // ! What was not sent yet is lost: the owner wants it so.

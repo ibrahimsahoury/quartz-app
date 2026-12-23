@@ -1,16 +1,20 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/entry.js — the open login page (shell/index.html): signing in, then downloading the program and opening it.
+//  📄 app/entry.js — the open login page (shell/index.html): the look of the app, signing in, then downloading the program and opening it.
 //  Whoever is signed in already passes through it to the program, with the newest version when there is internet.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. OPENING THE PROGRAM
-//    2. START
+//    2. THE LOOK OF THE APP
+//    3. START
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './data/connection.js';
-import { isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
+import { isStillHeld, keepLook, keptLook, lookFile, OWNERS_OWN } from './data/look.js';
+import { OWNER_LOOK } from './data/look-names.js';
+import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
 import { connectThisPhone } from './data/this-phone.js';
 import { loginPage, setupPage, stoppedPage } from './screens/login.js';
-import { prepareInstalling } from './ui/install.js';
+import { showBrand } from './ui/brand.js';
+import { isInstalled, prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -20,6 +24,7 @@ import { createPages } from './ui/pages.js';
 const LONGEST_WAIT_MS = 6000;
 
 let isSignedIn = false;
+let isLookSettled = false;
 const view = document.getElementById('view');
 
 const app = {
@@ -85,7 +90,58 @@ const openingPage = {
 };
 
 // ──────────────────────────────────────────────────────────────────────
-//  2. START
+//  2. THE LOOK OF THE APP
+// ──────────────────────────────────────────────────────────────────────
+// Everybody gets the same link. A phone installs the name and the picture that the page itself carries, so each look has a page of its own
+// (tools/build.js), and a new phone is sent to one of them by chance before its login page shows.
+
+// The look of this page; null on the page of the link
+const lookOfPage = document.documentElement.dataset.look ?? null;
+
+// → { look, heldUntil }, or null: without internet nobody can tell
+async function findLook() {
+  if (isInstalled()) {
+    // an icon keeps its own. ! One that opens the page of the link on a phone that keeps none is from before the looks: the owner's
+    return { look: lookOfPage ?? keptLook()?.look ?? OWNER_LOOK, heldUntil: null };
+  }
+  if (lookOfPage === OWNER_LOOK) {
+    return OWNERS_OWN;   // his own address
+  }
+  const kept = keptLook();
+  if (kept !== null && isStillHeld(kept)) {
+    return kept;
+  }
+  try {
+    return await app.connection.offerLook();
+  } catch (error) {
+    if (error instanceof ActionError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+// «جارٍ التحميل…» too: the first page on a phone where nobody is signed in.
+const lookPage = {
+  load: async () => {
+    const found = await findLook();
+    if (found !== null) {
+      await keepLook(found);
+      if (found.look !== lookOfPage) {
+        location.replace(`${lookFile(found.look)}${location.hash}`);
+        await new Promise(() => {});   // nothing more to draw here
+      }
+      showBrand(found.look);
+    }
+    isLookSettled = true;
+    app.pages.refresh();
+  },
+  render: () => '',
+  actions: {},
+};
+
+// ──────────────────────────────────────────────────────────────────────
+//  3. START
 // ──────────────────────────────────────────────────────────────────────
 const signedOutPages = { login: loginPage(app), setup: setupPage(app), stopped: stoppedPage(app) };
 
@@ -100,13 +156,16 @@ function findPage(address) {
   if (isSignedIn) {
     return { name: 'opening', page: openingPage };
   }
+  if (!isLookSettled) {
+    return { name: 'look', page: lookPage };
+  }
   const name = signedOutName(address);
   return { name, page: signedOutPages[name] };
 }
 
 async function start() {
   prepareInstalling();
-  navigator.serviceWorker.register('service-worker.js');
+  navigator.serviceWorker.register(`${HOME}service-worker.js`);
   app.pages = createPages({ view, findPage, beforeShowing: async () => {}, onShown: () => {} });
   isSignedIn = app.connection.isSignedIn();
   await app.pages.refresh();

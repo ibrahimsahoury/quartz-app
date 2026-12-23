@@ -5,6 +5,7 @@
 //    connection.logIn(username, pin) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
+//    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
 //    connection.isSignedIn() · readAccount(): who is signed in · readRows(source, options) · readRowsOf(source, column, ids, options)
 //    connection.readYear() · lookAtYear(id): the closed year he looks at, or null for the open one
 //    connection.readProgramFile(path): a file of the program itself, for the login page
@@ -389,6 +390,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     changeMyPin:  (oldPin, newPin) => changeMyPin(supabase, storage, oldPin, newPin),
     hasOwner:     () => askLogin({ action: 'has_owner' }).then((answer) => answer === 'yes'),
     isProgramStopped: () => askLogin({ action: 'is_program_stopped' }).then((answer) => answer === 'yes'),
+    offerLook:    () => askLoginServer(supabase, { action: 'offer_look' }).then(({ look, held_until }) => ({ look: String(look), heldUntil: held_until })),
     // → 'ok', 'wrong_code' or 'done_before'
     createOwner:  ({ setupCode, name, username, pin }) => askLogin({ action: 'create_owner', setup_code: setupCode, name, username, pin }),
     askNewPin:    (username) => forgottenPin('ask_new_pin', username),

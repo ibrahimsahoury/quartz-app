@@ -18,10 +18,11 @@
 import { ActionError } from '../data/connection.js';
 import { canUsePasskey, forgetPasskey, keptPasskey, signWithPasskey } from '../data/passkey.js';
 import { letProgramBack } from '../data/program.js';
+import { cardBrand } from '../ui/brand.js';
 import { html } from '../ui/html.js';
 import { smallIcon } from '../ui/icons.js';
 import { canInstall, installApp } from '../ui/install.js';
-import { pinField, picture, textField } from '../ui/parts.js';
+import { pinField, textField } from '../ui/parts.js';
 import { cleanText, latinDigits, PIN_MIN_DIGITS, readName, readNewPin } from '../ui/text.js';
 import { explain, notice } from '../ui/windows.js';
 
@@ -36,7 +37,7 @@ const usernameField = (value) =>
 // The white card in the middle. submit: the action of its form; message: a good word above the form.
 export function cardPage({ title, text = '', message = '', submit, fields, submitLabel, links = null }) {
   return html`<div class="au-wrap"><section class="au-card">
-    <div class="au-brand">${picture('mark.png')}<b>QUARTZ</b></div>
+    ${cardBrand()}
     <h1>${title}</h1>
     ${text !== '' && html`<p class="muted">${text}</p>`}
     ${message !== '' && html`<div class="okbox" role="status">${message}</div>`}

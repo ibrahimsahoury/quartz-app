@@ -10,6 +10,7 @@
 //    3. MAKING A KEY, SIGNING WITH IT
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './connection.js';
+import { appName } from './look.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. THE KEY OF THIS PHONE
@@ -75,7 +76,7 @@ export async function makePasskey(account) {
   const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
   const user = { id: nameOfThisPhone(), name: account.username, displayName: account.name };
   const made = await askPhone(() => navigator.credentials.create({ publicKey: {
-    rp: { name: 'QUARTZ', id: location.hostname },
+    rp: { name: appName(), id: location.hostname },
     user,
     challenge: newNumber(),   // nobody asks for it back: he is signed in
     pubKeyCredParams: [{ type: 'public-key', alg: ES256 }, { type: 'public-key', alg: RS256 }],

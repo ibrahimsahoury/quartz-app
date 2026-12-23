@@ -21,13 +21,13 @@
 const LOGIN_COPY   = 'quartz-login';     // the program's own copy is made by app/data/program.js
 const HOME         = self.registration.scope;
 const PROGRAM      = `${HOME}program/`;
-const ICON         = `${PROGRAM}app/icons/icon-192.png`;
-const BADGE        = `${PROGRAM}app/icons/badge-96.png`;   // the small white mark in the top bar of an Android
+const LOOK_NOTE    = `${HOME}look`;           // which look the app has on this phone: app/data/look.js writes it
+const BADGE        = `${HOME}badge-96.png`;   // the small white bell in the top bar of an Android
 
 // ──────────────────────────────────────────────────────────────────────
 //  2. GIVING A FILE
 // ──────────────────────────────────────────────────────────────────────
-// A file of the program. The few it does not bring (the fonts, the icons) are open, and kept with the login page.
+// A file of the program. The few it does not bring (the fonts) are open, and kept with the login page.
 async function programFile(request) {
   return (await caches.match(request, { ignoreSearch: true })) ?? fetch(request);
 }
@@ -58,10 +58,17 @@ async function keepLoginPage() {
 // ──────────────────────────────────────────────────────────────────────
 //  3. NOTIFICATIONS
 // ──────────────────────────────────────────────────────────────────────
+// The picture of the app on this phone; without it a phone shows its own bell
+async function iconHere() {
+  const note = await caches.match(LOOK_NOTE);
+  return note === undefined ? undefined : `${HOME}${await note.text()}/icon-192.png`;
+}
+
 // message: as supabase/functions/push/actions.ts writes it. A newer iPhone reads it and shows it without asking this file.
 // ! every message must show something: a browser stops the messages of a program that shows nothing
-function showMessage({ notification: { title, navigate, ...look } }) {
-  return self.registration.showNotification(title, { ...look, renotify: true, icon: ICON, badge: BADGE, data: { address: navigate } });
+async function showMessage({ notification: { title, navigate, ...rest } }) {
+  const icon = await iconHere();
+  await self.registration.showNotification(title, { ...rest, renotify: true, icon, badge: BADGE, data: { address: navigate } });
 }
 
 // Goes to the address in the program that is open on this phone, or opens it there.

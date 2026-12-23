@@ -17,8 +17,9 @@ import { smallIcon } from './icons.js';
 // ──────────────────────────────────────────────────────────────────────
 // The raised pictures of the look, e.g. picture('defs-colors.webp')
 const PICTURES = new URL('../../img/look/', import.meta.url).pathname;
+export const pictureAddress = (fileName) => `${PICTURES}${fileName}`;
 export function picture(fileName) {
-  return html`<img class="art" src="${PICTURES}${fileName}" alt="" decoding="async" draggable="false">`;
+  return html`<img class="art" src="${pictureAddress(fileName)}" alt="" decoding="async" draggable="false">`;
 }
 
 // A record's own photo, or the picture that stands for it. size: 'sm', '' or 'lg'

@@ -1,19 +1,21 @@
 <!DOCTYPE html>
-<!-- 📄 index.html — the login page, the only open part of QUARTZ. app/entry.js draws it; the program is downloaded after signing in. -->
-<html lang="ar" dir="rtl" data-skin="classic">
+<!-- 📄 index.html — the login page, the only open part of the program. app/entry.js draws it; the rest is downloaded after signing in.
+     tools/build.js makes from it a page for each look, in a folder of its own. -->
+<html lang="ar" dir="rtl" data-skin="classic" data-home="./">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <!-- the page runs its own files only, and talks to the database only -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://yjqpojidflvzwndctlcc.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>QUARTZ</title>
-  <link rel="manifest" href="program/app/manifest.webmanifest">
+  <title>تسجيل الدخول</title>
   <meta name="theme-color" content="#FFFCF7">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="QUARTZ">
-  <link rel="apple-touch-icon" href="program/app/icons/apple-touch-icon.png">
-  <link rel="icon" href="program/app/icons/icon-192.png">
+  <!-- the name and the pictures of the app: the page of the link has none, so nothing can be installed from it. The page of a look has its own -->
+  <link rel="manifest">
+  <meta name="apple-mobile-web-app-title">
+  <link rel="apple-touch-icon">
+  <link rel="icon">
   <link rel="stylesheet" href="program/css/fonts.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="css/shell.css">
@@ -26,7 +28,7 @@
 <body class="q-out">
   <div class="app">
     <header class="top">
-      <a class="brand" href="#login" aria-label="QUARTZ"><img class="brand-mark" src="img/look/mark.png" alt="" width="34" height="34"><b class="brand-name">QUARTZ</b></a>
+      <a class="brand" href="#login"></a>
     </header>
     <main id="view" tabindex="-1"></main>
   </div>
