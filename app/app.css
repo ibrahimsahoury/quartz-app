@@ -110,6 +110,7 @@ button.card .cbody{width:100%}
 
 /* a statement fits a phone: «لنا عنده 1,000» and «سند صرف PV-0001» may take two lines */
 .rc-ledt td:last-child,.rc-ledt .rc-pvb{white-space:normal}
+.rc-ledt .rc-pvb bdi{white-space:nowrap}
 @media (max-width:420px){.rc-ledt td:nth-child(2){min-width:0}}
 
 /* a customer's account: space between its boxes */
