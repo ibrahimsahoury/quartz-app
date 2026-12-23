@@ -24,6 +24,7 @@
  "app/ui/install.js",
  "app/ui/pages.js",
  "app/ui/parts.js",
+ "app/ui/pressed.js",
  "app/ui/text.js",
  "app/ui/typing.js",
  "app/ui/windows.js",

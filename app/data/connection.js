@@ -7,11 +7,13 @@
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
 //    connection.isSignedIn() · readAccount(): who is signed in · readRows(source, options) · readRowsOf(source, column, ids, options)
-//    connection.readYear() · lookAtYear(id): the closed year he looks at, or null for the open one
+//    connection.readYear() · inYear(id): the same connection for a closed year that he looks at; null is the open one
+//    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
 //    connection.readProgramFile(path): a file of the program itself, for the login page
 //    connection.askAssistant({ task, photo or text, choices }): what is read in a photo or a text
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
-//    connection.saveRow(table, row) · deleteRow(table, id) · runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
+//    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
+//    connection.runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
 //  Every failure is an ActionError whose message can be shown to the employee as it is.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
@@ -34,6 +36,8 @@ const NO_INTERNET_TEXT = 'لا يوجد اتصال بالإنترنت. حاول 
 const NO_ANSWER_TEXT   = 'الخادم لا يجيب الآن. حاول مرة أخرى بعد قليل.';
 const UNKNOWN_TEXT     = 'حدث خطأ غير متوقع ولم يُحفظ شيء. حاول مرة أخرى.';
 const BUG_TEXT         = 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+const CHANGED_TEXT     = 'تغيّر من جهاز آخر. راجعه من جديد.';
+const GONE_TEXT        = 'حُذف من جهاز آخر.';
 
 // PostgreSQL's error codes that a screen may want to explain in its own words
 const REASONS = {
@@ -45,10 +49,12 @@ const REASONS = {
 };
 // The database's own code for: this was saved before with something else in it (supabase/migrations/…4500_returns_as_seen.sql, section 4)
 export const SAVED_BEFORE = 'QZ001';
+// Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
+const EARLIER_SAVED = 'earlier_saved';
 
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
-  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE, NOT_KEPT (phone-store.js) or ''
+  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE, EARLIER_SAVED, NOT_KEPT (phone-store.js) or ''
   constructor(message, isOffline = false, reason = '') {
     super(message);
     this.isOffline = isOffline;
@@ -206,7 +212,7 @@ async function logOut(supabase, session, storage) {
 // Supabase gives at most this many rows in one answer.
 const PAGE_ROWS = 1000;
 const MOST_TRIES = 5;
-const CHANGING_TEXT = 'تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.';
+export const CHANGING_TEXT = 'تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.';
 
 // One answer of Supabase: the rows from this place on.
 async function readPage(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query }, from) {
@@ -224,32 +230,45 @@ async function readPage(supabase, source, { columns = '*', orderBy = ['id'], fil
   return data;
 }
 
-// → all rows, or null when they moved between two pages: a row was added or deleted before them. So that this is seen, each page begins
-// with the last row of the one before.
+// As many requests as a list of so many rows needs, some at the same time
+const PAGES_AT_ONCE = 3;
+
 async function readPages(supabase, source, options) {
   const rows = [];
   while (true) {
-    const from = Math.max(rows.length - 1, 0);
-    const page = await readPage(supabase, source, options, from);
-    const hasMoved = rows.length > 0 && JSON.stringify(page[0]) !== JSON.stringify(rows.at(-1));
-    if (hasMoved) {
-      return null;
-    }
-    rows.push(...page.slice(rows.length - from));
-    if (page.length < PAGE_ROWS) {
+    const places = Array.from({ length: PAGES_AT_ONCE }, (_, index) => rows.length + index * PAGE_ROWS);
+    const pages = await Promise.all(places.map((from) => readPage(supabase, source, options, from)));
+    rows.push(...pages.flat());
+    if (pages.at(-1).length < PAGE_ROWS) {
       return rows;
     }
   }
 }
 
+// The same text twice: nobody saved anything between the two (supabase/migrations/…5900_one_moment.sql).
+const readMoment = (supabase) => askDatabase(supabase, 'moment_now', {});
+
 // Every row of a table or a view, each once. `orderBy` must end with a column that never repeats.
 // e.g. readRows('customers', { columns: 'id, name', orderBy: ['sort_order', 'id'] })
+// ! A list that is longer than one answer is read until all its answers are true together: nobody saved anything around them, or they came
+// twice alike. e.g. 10 pieces go from one invoice to another while a year is read: they are never on both, nor on neither
 async function readRows(supabase, source, options = {}) {
+  const firstRows = await readPage(supabase, source, options, 0);
+  if (firstRows.length < PAGE_ROWS) {
+    return firstRows;
+  }
+  let moment = await readMoment(supabase);
+  let rows = await readPages(supabase, source, options);
   for (let tries = 0; tries < MOST_TRIES; tries += 1) {
-    const rows = await readPages(supabase, source, options);
-    if (rows !== null) {
+    const momentAfter = await readMoment(supabase);
+    if (momentAfter === moment) {
       return rows;
     }
+    const newerRows = await readPages(supabase, source, options);
+    if (JSON.stringify(newerRows) === JSON.stringify(rows)) {
+      return rows;
+    }
+    [moment, rows] = [momentAfter, newerRows];
   }
   throw new ActionError(CHANGING_TEXT);
 }
@@ -270,28 +289,54 @@ async function readRowsOf(supabase, source, column, ids, { filter = (query) => q
 // ──────────────────────────────────────────────────────────────────────
 //  5. SAVING
 // ──────────────────────────────────────────────────────────────────────
-// Adds a row, or changes the one whose id it carries. → its id
-async function saveRow(supabase, table, { id, ...values }) {
-  const rows = supabase.from(table);
-  const query = id === undefined ? rows.insert(values) : rows.update(values).eq('id', id);
-  const { data, error, status } = await query.select('id');
-  if (error) {
-    throw readableError(error, status);
-  }
-  // the rules hide a row from whoever may not change it: then nothing was changed, without an error
-  if (data.length === 0) {
-    throw new ActionError(REASONS[42501].text, false, REASONS[42501].reason);
-  }
-  return data[0].id;
+// A list that a page changes itself (areas, families, colors, vehicles, supplier_kinds, job_titles), and deleting any definition.
+
+// Adds a row. → its id. ! Sent again because its answer got lost, it goes with the id of the first time, and the database has it already.
+async function addRow(supabase, unanswered, table, values) {
+  const name = `add to ${table}`;
+  const sent = await unanswered.identify(name, { ...values, request_id: crypto.randomUUID() });
+  await unanswered.sendOnce(name, sent, async () => {
+    const { error, status } = await supabase.from(table).insert({ ...values, id: sent.requestId });
+    const isThereAlready = error?.code === '23505' && error.message.includes(`"${table}_pkey"`);
+    if (error && !isThereAlready) {
+      throw readableError(error, status);
+    }
+  });
+  return sent.requestId;
 }
 
-async function deleteRow(supabase, table, id) {
-  const { data, error, status } = await supabase.from(table).delete().eq('id', id).select('id');
+// Why a row was neither changed nor deleted, without an error: it is gone, it is another version than the one he saw, or he may not.
+async function whyNothing(supabase, table, { id, version }) {
+  const { data, error, status } = await supabase.from(table).select('version').eq('id', id);
+  if (error) {
+    return readableError(error, status);
+  }
+  if (data.length === 0) {
+    return new ActionError(GONE_TEXT);
+  }
+  const isAsHeSaw = data[0].version === version;
+  return isAsHeSaw ? new ActionError(REASONS[42501].text, false, REASONS[42501].reason) : new ActionError(CHANGED_TEXT);
+}
+
+// row: { id, version } as he saw it, and what it becomes. The database refuses another version (supabase/migrations/…6500_definitions_as_seen.sql).
+async function changeRow(supabase, table, { id, ...values }) {
+  const { data, error, status } = await supabase.from(table).update(values).eq('id', id).select('id');
   if (error) {
     throw readableError(error, status);
   }
   if (data.length === 0) {
-    throw new ActionError(REASONS[42501].text, false, REASONS[42501].reason);
+    throw await whyNothing(supabase, table, { id, version: values.version });
+  }
+  return id;
+}
+
+async function deleteRow(supabase, table, { id, version }) {
+  const { data, error, status } = await supabase.from(table).delete().eq('id', id).eq('version', version).select('id');
+  if (error) {
+    throw readableError(error, status);
+  }
+  if (data.length === 0) {
+    throw await whyNothing(supabase, table, { id, version });
   }
 }
 
@@ -314,17 +359,13 @@ async function runAction(supabase, unanswered, name, values = {}) {
   if (values.request_id === undefined) {
     return askDatabase(supabase, name, values);
   }
-  const { mark, requestId } = await unanswered.write(name, values);
-  try {
-    const answer = await askDatabase(supabase, name, { ...values, request_id: requestId }, mark);
-    unanswered.strike(mark);
-    return answer;
-  } catch (error) {
-    if (!error.isOffline) {
-      unanswered.strike(mark);
-    }
-    throw error;
+  const { mark, requestId } = await unanswered.identify(name, values);
+  const savedBefore = await unanswered.settle(name, requestId, (otherId) => askDatabase(supabase, 'what_became_of', { for_request_id: otherId }));
+  if (savedBefore.length > 0) {
+    throw new ActionError(`محاولتك السابقة حُفظت ولم يصلك ردها: ${savedBefore.join('، ')}. راجعها أولاً، وإن كانت هذه غيرها فاحفظ مرة ثانية.`,
+      false, EARLIER_SAVED);
   }
+  return unanswered.sendOnce(name, { mark, requestId }, () => askDatabase(supabase, name, { ...values, request_id: requestId }, mark));
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -384,9 +425,9 @@ export const YEAR_COLUMNS = 'id, name, started_on, closed_at, raw_opening_kg';
 // refuses to save anything (supabase/migrations/…2800_owner_tools.sql).
 const YEAR_HEADER = 'x-quartz-year';
 
-// The same `supabase`, with the header on every table and function while yearId() gives one.
+// The same `supabase`, with the header on every table and function
 function withYear(supabase, yearId) {
-  const marked = (request) => (yearId() === null ? request : request.setHeader(YEAR_HEADER, yearId()));
+  const marked = (request) => request.setHeader(YEAR_HEADER, yearId);
   return {
     rpc: (name, values) => marked(supabase.rpc(name, values)),
     from: (table) => {
@@ -403,18 +444,24 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
   const forgottenPin = (action, username, more = {}) => askLogin({ action, username, device_token: deviceToken(storage), ...more });
 
   const unanswered = createUnanswered(storage);
-  let lookedAtYearId = null;
-  const rows = withYear(supabase, () => lookedAtYearId);
 
-  // The row of business_years that every page works with
-  async function readYear() {
-    const [year] = await readRows(rows, 'business_years', {
-      columns: YEAR_COLUMNS, filter: (query) => (lookedAtYearId === null ? query.is('closed_at', null) : query.eq('id', lookedAtYearId)),
-    });
-    return year;
+  // The rows and the actions, of the open year or of the closed one that he looks at
+  function rowsOfYear(yearId) {
+    const rows = yearId === null ? supabase : withYear(supabase, yearId);
+    const isHis = (query) => (yearId === null ? query.is('closed_at', null) : query.eq('id', yearId));
+    return {
+      // the row of business_years that every page works with
+      readYear:   () => readRows(rows, 'business_years', { columns: YEAR_COLUMNS, filter: isHis }).then(([year]) => year),
+      readRows:   (source, options) => readRows(rows, source, options),
+      readRowsOf: (source, column, ids, options) => readRowsOf(rows, source, column, ids, options),
+      readMoment: () => readMoment(rows),
+      saveRow:    (table, row) => (row.id === undefined ? addRow(rows, unanswered, table, row) : changeRow(rows, table, row)),
+      deleteRow:  (table, record) => deleteRow(rows, table, record),
+      runAction:  (name, values) => runAction(rows, unanswered, name, values),
+    };
   }
 
-  return {
+  const connection = {
     // iconLook: which look the icon has that he signs in from; undefined in a browser
     logIn:        (username, pin, iconLook) => logIn(supabase, session, storage, deviceLabel, { action: 'login', username, pin, icon_look: iconLook }),
     letPhoneIn:   (username, pin, code) => logIn(supabase, session, storage, deviceLabel, { action: 'let_phone_in', username, pin, code }),
@@ -440,19 +487,15 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     // did somebody sign in on this phone before, and not sign out? The database still decides if his session is good
     isSignedIn:   () => session.isKept(),
     readAccount:  () => readAccount(supabase, session),
-    readRows:     (source, options) => readRows(rows, source, options),
-    readRowsOf:   (source, column, ids, options) => readRowsOf(rows, source, column, ids, options),
-    readYear,
-    lookAtYear:   (yearId) => { lookedAtYearId = yearId; },
-    saveRow:      (table, row) => saveRow(rows, table, row),
-    deleteRow:    (table, id) => deleteRow(rows, table, id),
-    runAction:    (name, values) => runAction(rows, unanswered, name, values),
+    ...rowsOfYear(null),
+    inYear:       (yearId) => ({ ...connection, ...rowsOfYear(yearId) }),
     uploadPhoto:  (folder, blob) => uploadPhoto(supabase, folder, blob),
     photoAddresses: (paths) => photoAddresses(supabase, paths),
     askAssistant: (question) => askServer(supabase, 'assistant', question).then(({ answer }) => answer),
     readPushKey:  () => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key),
     readProgramFile: (path) => readProgramFile(supabase, path),
   };
+  return connection;
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════
