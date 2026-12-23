@@ -24,10 +24,11 @@ export function latinDigits(text) {
     .replaceAll('٬', ',');
 }
 
-// Without the invisible marks a phone keyboard adds, and with single spaces.
-export function cleanText(text) {
-  return text.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
-}
+// Without the invisible marks that a phone's keyboard or a copied text brings
+export const withoutMarks = (text) => text.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+
+// Without those, and with single spaces.
+export const cleanText = (text) => withoutMarks(text).replace(/\s+/g, ' ').trim();
 
 // A comma parts thousands and nothing else. ! '1,5' stays as it is, so it is no number: it may mean 1.5, and must not become 15.
 const WITH_THOUSANDS = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
@@ -39,14 +40,30 @@ export function wholeNumber(text) {
   return /^\d+$/.test(typed) ? Number(typed) : null;
 }
 
+// The same, below zero too. e.g. '-١٢' → -12, '−1,500' → -1500, '-' or '2.5' → null; '2,5' and '1 5' → null too, never 25 and 15
+export function wholeBalance(text) {
+  const typed = text.trim();
+  const isBelowZero = /^[-−]/.test(typed);
+  const pieces = wholeNumber(isBelowZero ? typed.slice(1) : typed);
+  return isBelowZero && pieces !== null ? -pieces : pieces;
+}
+
 // e.g. 1500.5 → '1,500.5'. JavaScript has a −0 (0 taken away from nothing) and would write it «-0»
 export const amountText = (amount) => (amount === 0 ? 0 : amount).toLocaleString('en', { maximumFractionDigits: AMOUNT_DECIMALS });
 
 // To the fils, so 3 × 1.35 is 4.05 and not 4.050000000000001
 const FILS_IN_DINAR = 1000;
 export const roundAmount = (amount) => Math.round(amount * FILS_IN_DINAR) / FILS_IN_DINAR;
-// The number as he is typing it, to the fils as it will be saved; what is not a number yet counts as nothing. e.g. '1,200' → 1200, '5x' → 0
-export const typedAmount = (text) => roundAmount(Number(withoutThousands(latinDigits(text).trim())) || 0);
+
+// An amount, to the fils, or null when it is no number (yet). ! Never made to fit: 0.5005 would be 0.500 here and 0.501 in the database.
+// e.g. '1,500' → 1500, '٢٫٥' → 2.5, '.5' → 0.5, '' or '1,5' or '1.2345' → null
+const AMOUNT = /^(?=.*\d)\d{0,9}(\.\d{0,3})?$/;
+export function amountOrNull(text) {
+  const typed = withoutThousands(latinDigits(text).trim());
+  return AMOUNT.test(typed) ? Number(typed) : null;
+}
+// The same while he is typing: what is no number yet counts as nothing. e.g. '1,200' → 1200, '5x' → 0
+export const typedAmount = (text) => amountOrNull(text) ?? 0;
 export const sumOf = (rows, amountIn) => roundAmount(rows.reduce((sum, row) => sum + amountIn(row), 0));
 
 // With + in front of what is above zero. e.g. 5 → '+5', -3 → '-3', 0 → '0'
@@ -132,20 +149,20 @@ export function readAmount(text, label) {
   if (typed === '') {
     return null;
   }
+  const amount = amountOrNull(typed);
+  if (amount !== null) {
+    return amount;
+  }
   if (/^\d+[,،]\d+$/.test(typed)) {
     throw new ActionError(`${label}: اكتب الكسر بنقطة، مثلاً 1.5.`);
   }
-  if (!/^\d+(\.\d+)?$/.test(typed)) {
-    throw new ActionError(`${label}: أدخل رقماً فقط، مثلاً 250.`);
+  if (/^\d*\.\d{4,}$/.test(typed)) {
+    throw new ActionError(`${label}: 3 أرقام بعد النقطة على الأكثر، مثلاً 1.250.`);
   }
-  return roundAmount(Number(typed));
-}
-
-// A whole number that may be below zero, as he types it: anything else is dropped. e.g. '−١٢ حبة' → '-12', '' → ''
-export function wholeNumberText(text) {
-  const typed = latinDigits(text).replace(/[−‐-―]/g, '-').trim();
-  const digits = typed.replace(/\D/g, '');
-  return typed.startsWith('-') ? `-${digits}` : digits;
+  if (/^\d{10,}(\.\d*)?$/.test(typed)) {
+    throw new ActionError(`${label}: الرقم أكبر من المسموح.`);
+  }
+  throw new ActionError(`${label}: أدخل رقماً فقط، مثلاً 250.`);
 }
 
 const PHONE_MIN_DIGITS = 7;

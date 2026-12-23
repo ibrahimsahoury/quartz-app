@@ -15,6 +15,7 @@ import { loginPage, setupPage, stoppedPage } from './screens/login.js';
 import { showBrand } from './ui/brand.js';
 import { isInstalled, prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
+import { listenToTyping } from './ui/typing.js';
 import { explain } from './ui/windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -197,6 +198,7 @@ function findPage(address) {
 
 async function start() {
   prepareInstalling();
+  listenToTyping(document);
   navigator.serviceWorker.register(`${HOME}service-worker.js`);
   app.pages = createPages({ view, findPage, beforeShowing: async () => {}, onShown: () => {} });
   isSignedIn = app.connection.isSignedIn();

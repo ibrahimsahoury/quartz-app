@@ -70,7 +70,7 @@ export function pageHead({ title, parent = null, here = title, buttons = null, u
 
 // «+ 5 −»: a quantity changed by a tap (the actions `more` and `fewer`) or typed. box: html`…`, the attributes of its box
 export const qtyStepper = (box) => html`<span class="stepper nv-step"><button type="button" data-act="more" aria-label="زيادة الكمية">+</button>
-  <input type="text" name="qty" inputmode="numeric" maxlength="7" autocomplete="off" aria-label="الكمية" ${box}>
+  <input type="text" name="qty" inputmode="numeric" data-takes="pieces" autocomplete="off" aria-label="الكمية" ${box}>
   <button type="button" data-act="fewer" aria-label="إنقاص الكمية">−</button></span>`;
 
 export function addButton() {
@@ -165,19 +165,30 @@ export function emptyBox(text) {
 // ──────────────────────────────────────────────────────────────────────
 const optionalMark = html` <span class="opt-t">(اختياري)</span>`;
 
-// What each kind of box asks of the phone's keyboard.
-const INPUT_KINDS = {
+// What each kind of box asks of the phone's keyboard. A box for a number says in data-takes what it takes: ui/typing.js keeps anything else out.
+// ! It gets no maxlength: the browser cuts a pasted number at its end without a word, e.g. 1,000,000.125 → 1,000,000.12
+const NUMBER_KINDS = {
+  digits: html`type="text" inputmode="numeric" dir="ltr" data-takes="digits"`,
+  amount: html`type="text" inputmode="decimal" dir="ltr" data-takes="amount"`,
+  phone:  html`type="tel" inputmode="tel" dir="ltr" data-takes="phone"`,
+  plate:  html`type="text" dir="ltr" data-takes="plate"`,
+};
+const TEXT_KINDS = {
   text:   html`type="text"`,
-  digits: html`type="text" inputmode="numeric" dir="ltr"`,
-  amount: html`type="text" inputmode="decimal" dir="ltr"`,
-  phone:  html`type="tel" inputmode="tel" dir="ltr"`,
   latin:  html`type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
   email:  html`type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
 };
 
+// The boxes for a quantity and for an amount that a screen draws itself, without their name, value and label
+export const PIECES_BOX = html`type="text" inputmode="numeric" dir="ltr" data-takes="pieces" autocomplete="off"`;
+export const AMOUNT_BOX = html`${NUMBER_KINDS.amount} autocomplete="off"`;
+
+// maxLength: the most letters, or digits with the kind 'digits'. An amount, a phone and a plate have their own limit
 export function textField({ name, label, value = '', kind = 'text', placeholder = '', maxLength = 80, isOptional = false, unit = '',
   isLocked = false, note = '', warning = '', classes = '', autocomplete = 'off' }) {
-  const box = html`<input name="${name}" ${INPUT_KINDS[kind]} value="${value}" placeholder="${placeholder}" maxlength="${maxLength}"
+  const isNumber = kind in NUMBER_KINDS;
+  const limit = isNumber ? kind === 'digits' && html`data-most="${maxLength}"` : html`maxlength="${maxLength}"`;
+  const box = html`<input name="${name}" ${isNumber ? NUMBER_KINDS[kind] : TEXT_KINDS[kind]} value="${value}" placeholder="${placeholder}" ${limit}
     autocomplete="${autocomplete}" ${isLocked && 'readonly'}>`;
   return html`<label class="${classes}"><span class="lbl-t">${label}${isOptional && optionalMark}</span>
     ${unit === '' ? box : html`<span class="inrow">${box}<span class="unit">${unit}</span></span>`}
@@ -216,7 +227,7 @@ export function checkField({ name, label, isChecked, look = 'check' }) {
 // The eye beside it is worked by ui/pages.js and ui/windows.js (togglePin).
 export function pinField({ name, label, hint = '', placeholder = '', autocomplete = 'new-password' }) {
   return html`<label class="pinf"><span class="lbl-t">${label}</span>
-    <span class="pinw"><input type="password" name="${name}" inputmode="numeric" dir="ltr" data-pin autocomplete="${autocomplete}" maxlength="12"
+    <span class="pinw"><input type="password" name="${name}" inputmode="numeric" dir="ltr" data-takes="digits" data-most="12" data-pin autocomplete="${autocomplete}"
       placeholder="${placeholder}">
       <button type="button" class="pineye" data-act="toggle-pin" aria-label="إظهار الرقم السري">${smallIcon('eye')}</button></span>
     ${hint !== '' && html`<span class="hint">${hint}</span>`}</label>`;
