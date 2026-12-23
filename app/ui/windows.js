@@ -302,7 +302,12 @@ let closeSilence = null;  // closes that window; null while there is none
 // Waits for a long work without such a window: one covers the page only when the server has been silent for long. → what the work gave
 export async function tellWhenSilent(work) {
   waitedCount += 1;
-  const stopListening = listenToSilence(() => { closeSilence ??= workingWindow(html`<p>${SILENCE_TEXT}</p>`).close; });
+  const stopListening = listenToSilence(() => {
+    // a page that is covered already says it there
+    if (document.querySelector('.working') === null) {
+      closeSilence = workingWindow(html`<p>${SILENCE_TEXT}</p>`).close;
+    }
+  });
   try {
     return await work;
   } finally {

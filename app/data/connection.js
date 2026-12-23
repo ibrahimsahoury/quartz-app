@@ -47,14 +47,17 @@ const REASONS = {
   25006: { reason: 'looking',     text: 'هذه السنة مغلقة، وهي للاطلاع فقط.' },
   '40P01': { reason: 'at_once',   text: 'حفظ جهاز آخر على الورقة نفسها في اللحظة نفسها. حاول مرة أخرى.' },
 };
-// The database's own code for: this was saved before with something else in it (supabase/migrations/…4500_returns_as_seen.sql, section 4)
+// The database's own codes, for: this was saved before with something else in it (supabase/migrations/…4500_returns_as_seen.sql, section 4),
+// and: his session was closed (…6700_closed_sessions.sql)
 export const SAVED_BEFORE = 'QZ001';
+export const SENT_OUT     = 'PT401';
+const OWN_CODES = [SAVED_BEFORE, SENT_OUT];
 // Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
 const EARLIER_SAVED = 'earlier_saved';
 
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
-  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE, EARLIER_SAVED, NOT_KEPT (phone-store.js) or ''
+  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE, SENT_OUT, EARLIER_SAVED, NOT_KEPT (phone-store.js) or ''
   constructor(message, isOffline = false, reason = '') {
     super(message);
     this.isOffline = isOffline;
@@ -86,7 +89,7 @@ function readableError(error, status) {
   }
   const isWrittenForPeople = /[\u0600-\u06FF]/.test(error.message);
   if (isWrittenForPeople) {
-    return new ActionError(error.message, false, error.code === SAVED_BEFORE ? SAVED_BEFORE : '');
+    return new ActionError(error.message, false, OWN_CODES.includes(error.code) ? error.code : '');
   }
   const known = REASONS[error.code];
   if (known !== undefined) {
@@ -420,6 +423,8 @@ async function readProgramFile(supabase, path) {
 // ──────────────────────────────────────────────────────────────────────
 // All of a year but the ton price it opened with: raw_pool() gives that to whoever may see prices.
 export const YEAR_COLUMNS = 'id, name, started_on, closed_at, raw_opening_kg';
+// He looks at a closed year, and restored a backup without it on another phone.
+const YEAR_GONE_TEXT = 'هذه السنة لم تعد موجودة. ارجع إلى السنة الحالية.';
 
 // While the owner looks at a closed year, its id goes with every request in this header: the database answers with that year and
 // refuses to save anything (supabase/migrations/…2800_owner_tools.sql).
@@ -451,7 +456,13 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     const isHis = (query) => (yearId === null ? query.is('closed_at', null) : query.eq('id', yearId));
     return {
       // the row of business_years that every page works with
-      readYear:   () => readRows(rows, 'business_years', { columns: YEAR_COLUMNS, filter: isHis }).then(([year]) => year),
+      readYear:   async () => {
+        const [year] = await readRows(rows, 'business_years', { columns: YEAR_COLUMNS, filter: isHis });
+        if (year === undefined) {
+          throw new ActionError(YEAR_GONE_TEXT);
+        }
+        return year;
+      },
       readRows:   (source, options) => readRows(rows, source, options),
       readRowsOf: (source, column, ids, options) => readRowsOf(rows, source, column, ids, options),
       readMoment: () => readMoment(rows),

@@ -1,10 +1,11 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/ui/text.js — reading what people type: Arabic digits, spaces, amounts, phones, PINs, and searching.
+//  📄 app/ui/text.js — reading what people type: Arabic digits, spaces, amounts, phones, PINs, and searching; writing days and hours.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. CLEANING
-//    2. SEARCHING AND SORTING
-//    3. CHECKING A BOX
+//    2. DAYS AND HOURS
+//    3. SEARCHING AND SORTING
+//    4. CHECKING A BOX
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from '../data/connection.js';
 
@@ -49,7 +50,14 @@ export function wholeBalance(text) {
 }
 
 // e.g. 1500.5 → '1,500.5'. JavaScript has a −0 (0 taken away from nothing) and would write it «-0»
-export const amountText = (amount) => (amount === 0 ? 0 : amount).toLocaleString('en', { maximumFractionDigits: AMOUNT_DECIMALS });
+// ! An amount that is not known (null) must never read as 0. One formatter for all: a report writes ten thousand amounts.
+const IN_ENGLISH = new Intl.NumberFormat('en', { maximumFractionDigits: AMOUNT_DECIMALS });
+export function amountText(amount) {
+  if (typeof amount !== 'number') {
+    throw new TypeError(`not an amount: ${amount}`);
+  }
+  return IN_ENGLISH.format(amount === 0 ? 0 : amount);
+}
 
 // To the fils, so 3 × 1.35 is 4.05 and not 4.050000000000001
 const FILS_IN_DINAR = 1000;
@@ -66,30 +74,89 @@ export function amountOrNull(text) {
 export const typedAmount = (text) => amountOrNull(text) ?? 0;
 export const sumOf = (rows, amountIn) => roundAmount(rows.reduce((sum, row) => sum + amountIn(row), 0));
 
+// A BigInt, because an amount × a big one is longer than a usual number holds exactly.
+const filsOf = (amount) => BigInt(Math.round(amount * FILS_IN_DINAR));
+
+// An amount spread over parts by their values, in whole fils: what a share has under a fils is cut off, and the fils that are left go one
+// each to the parts that lost the most. So no share is below zero or more than its part, and together they are the amount. Parts worth nothing get 0.
+// amount: not below zero. e.g. 90 over 60 and 40 → 54 and 36 · 0.002 over four parts of 1 → 0.001, 0.001, 0 and 0
+export function spreadAmount(amount, values) {
+  const parts = values.map(filsOf);
+  const total = parts.reduce((sum, fils) => sum + fils, 0n);
+  if (total === 0n) {
+    return values.map(() => 0);
+  }
+  const whole = filsOf(amount);
+  const shares = parts.map((part) => ({ fils: (part * whole) / total, lost: (part * whole) % total }));
+  const left = Number(whole - shares.reduce((sum, { fils }) => sum + fils, 0n));
+  const lostMost = [...shares].sort((first, second) => Number(second.lost - first.lost)).slice(0, left);
+  for (const share of lostMost) {
+    share.fils += 1n;
+  }
+  return shares.map(({ fils }) => Number(fils) / FILS_IN_DINAR);
+}
+
 // With + in front of what is above zero. e.g. 5 → '+5', -3 → '-3', 0 → '0'
 export const signedText = (amount) => (amount > 0 ? '+' : '') + amountText(amount);
 
+// ──────────────────────────────────────────────────────────────────────
+//  2. DAYS AND HOURS
+// ──────────────────────────────────────────────────────────────────────
+// Every day and hour is by the clock of the factory, like private.today() of the database: a phone set to another country's time shows and
+// saves the same ones. Never getDate() or getHours(), which go by the phone.
+export const TIME_ZONE = 'Asia/Amman';
+const FACTORY_CLOCK = new Intl.DateTimeFormat('en', {
+  timeZone: TIME_ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+});
+const MS_PER_HOUR = 60 * 60 * 1000;
+
+// How far the factory's clock is ahead of UTC in this hour, in ms. Each hour is asked about once: a year of the activity log has
+// tens of thousands of moments, and reading the clock for each of them would make a phone wait for seconds.
+const aheadIn = new Map();
+function msAhead(hourStart) {
+  if (!aheadIn.has(hourStart)) {
+    const clock = Object.fromEntries(FACTORY_CLOCK.formatToParts(hourStart).map(({ type, value }) => [type, Number(value)]));
+    aheadIn.set(hourStart, Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute) - hourStart);
+  }
+  return aheadIn.get(hourStart);
+}
+
+// A moment (a Date, or a text of the database) → a Date whose UTC day and hour are those of the factory's clock
+function atFactory(moment) {
+  const ms = new Date(moment).getTime();
+  return new Date(ms + msAhead(Math.floor(ms / MS_PER_HOUR) * MS_PER_HOUR));
+}
+
+const dayOf = (utcDate) => utcDate.toISOString().slice(0, 'YYYY-MM-DD'.length);
+
+// The day of a moment, as the database writes it. e.g. '2026-12-22'
+export const dayText = (moment) => dayOf(atFactory(moment));
+export const todayText = () => dayText(new Date());
+// e.g. '2026-12-31' and 1 → '2027-01-01', '2026-12-22' and -6 → '2026-12-16'
+export function daysLater(day, count) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + count);
+  return dayOf(date);
+}
+export const yesterdayText = () => daysLater(todayText(), -1);
+
 const twoDigits = (number) => String(number).padStart(2, '0');
 
-// A day by the clock of the phone, as the database writes it. e.g. '2026-12-22'
-export const dayText = (moment) => `${moment.getFullYear()}-${twoDigits(moment.getMonth() + 1)}-${twoDigits(moment.getDate())}`;
-export const todayText = () => dayText(new Date());
-export function yesterdayText() {
-  const day = new Date();
-  day.setDate(day.getDate() - 1);
-  return dayText(day);
-}
-
-// A moment as the database writes it → «الثلاثاء», by the clock of the phone
-export const weekdayText = (moment) => new Date(moment).toLocaleDateString('ar', { weekday: 'long' });
+// A moment, or a day → «الثلاثاء»
+export const weekdayText = (moment) => new Date(moment).toLocaleDateString('ar', { weekday: 'long', timeZone: TIME_ZONE });
 // A moment → «09:15 ص» or «09:15 م»: every time in the program reads so (owner's rule).
 export function clockText(moment) {
-  const at = new Date(moment);
-  const hour = at.getHours();
-  return `${twoDigits(hour % 12 || 12)}:${twoDigits(at.getMinutes())} ${hour < 12 ? 'ص' : 'م'}`;   // hour 0 → 12 ص, hour 13 → 01 م
+  const at = atFactory(moment);
+  const hour = at.getUTCHours();
+  return `${twoDigits(hour % 12 || 12)}:${twoDigits(at.getUTCMinutes())} ${hour < 12 ? 'ص' : 'م'}`;   // hour 0 → 12 ص, hour 13 → 01 م
+}
+// The hour for the name of a file, where a colon is not allowed. e.g. '9.05', '21.40'
+export function fileHour(moment) {
+  const at = atFactory(moment);
+  return `${at.getUTCHours()}.${twoDigits(at.getUTCMinutes())}`;
 }
 // A moment → its day and hour. e.g. «2026-12-22 09:15 ص»
-export const momentText = (moment) => `${dayText(new Date(moment))} ${clockText(moment)}`;
+export const momentText = (moment) => `${dayText(moment)} ${clockText(moment)}`;
 
 // How long from one moment to another. e.g. 75 minutes → '1:15 ساعة', 40 minutes → '40 دقيقة'
 export function durationText(from, to) {
@@ -99,7 +166,7 @@ export function durationText(from, to) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  2. SEARCHING AND SORTING
+//  3. SEARCHING AND SORTING
 // ──────────────────────────────────────────────────────────────────────
 // Two names with one key are the same name. The database has the same rule: private.name_key.
 // e.g. 'أحمد' and 'احمد' → the same key
@@ -132,7 +199,7 @@ export function stoppedLast(records) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  3. CHECKING A BOX
+//  4. CHECKING A BOX
 // ──────────────────────────────────────────────────────────────────────
 // Each returns the value to save, or throws an ActionError that the form shows.
 export function readName(text, emptyMessage) {

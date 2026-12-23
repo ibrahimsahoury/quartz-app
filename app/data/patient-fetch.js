@@ -6,8 +6,8 @@ const LONGEST_SILENCE_MS = 20_000;
 
 // Here nothing arrives until the whole work is done: a photo on its way up, a photo being read, a whole year being copied.
 const LONG_WORKS = [
-  '/storage/v1/object/photos/', '/functions/v1/assistant', '/rpc/backup_data', '/rpc/restore_backup', '/rpc/close_year',
-  '/rpc/reset_movements', '/rpc/reset_openings', '/rpc/clear_everything',
+  '/storage/v1/object/photos/', '/functions/v1/assistant', '/rpc/backup_data', '/rpc/add_restore_part', '/rpc/restore_backup',
+  '/rpc/close_year', '/rpc/reset_movements', '/rpc/reset_openings', '/rpc/clear_everything', '/rpc/what_became_of_work',
 ];
 const LONGEST_WORK_MS = 180_000;
 

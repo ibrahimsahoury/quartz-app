@@ -18,6 +18,7 @@
  "app/entry.js",
  "app/screens/login.js",
  "app/ui/brand.js",
+ "app/ui/card-heights.js",
  "app/ui/counts.js",
  "app/ui/html.js",
  "app/ui/icons.js",

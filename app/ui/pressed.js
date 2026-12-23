@@ -7,8 +7,9 @@
 //    any other button, e.g. «إضافة»                                 the button itself
 // ══════════════════════════════════════════════════════════════════════
 
-// What changes by itself, and shows him nothing else: a photo gets a new address with every reading, a button that works is marked.
-const CHANGES_BY_ITSELF = /\?token=[^"]*|blob:[^"]*| aria-busy="true"/g;
+// What changes by itself, and shows him nothing else: a photo gets a new address with every reading, a button that works is marked, a card
+// remembers its height (ui/card-heights.js).
+const CHANGES_BY_ITSELF = /\?token=[^"]*|blob:[^"]*| aria-busy="true"| style="--inside: [^"]*"/g;
 
 const lookOf = (element) => element?.outerHTML.replace(CHANGES_BY_ITSELF, '');
 

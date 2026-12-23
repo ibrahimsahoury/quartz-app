@@ -41,6 +41,22 @@ bdi[dir=ltr].moment{white-space:normal}
 .yr-banner[hidden]{display:none}
 .yr-viewing #settings-button{visibility:hidden}
 
+/* A slow phone needs seconds to lay out two thousand cards, so one that is far from the screen waits until he comes near it. Until then it is
+   as high as most of its kind (--inside: without the padding), or as it was before (ui/card-heights.js). ! Only where the browser itself keeps
+   what he sees in its place when such a card over it gets its real height. Safari doesn't: there the page would jump while he scrolls up */
+@supports (overflow-anchor:auto){.grid>[data-card],.ac-ctile,.nv-ccard{content-visibility:auto;contain-intrinsic-height:auto var(--inside,200px)}}
+.it-card{--inside:500px}
+.pp-cust{--inside:284px}
+.nv-ccard{--inside:178px}
+.ac-ctile{--inside:105px}
+.asm-card{--inside:365px}
+.colr{--inside:281px}
+
+/* The place of a long table's rows that aren't drawn yet (ui/long-table.js). Until a row was measured it counts as high as the highest:
+   on a page that is too short for a moment he would be thrown up */
+[data-more-rows]{visibility:hidden}
+[data-more-rows]>tr{height:calc(var(--rows)*var(--row-px,120px))}
+
 /* cards that are buttons here: the look of the prototype's cards */
 button.card{font:inherit;color:inherit;width:100%;cursor:pointer}
 button.card .cbody{width:100%}

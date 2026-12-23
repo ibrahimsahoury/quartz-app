@@ -18,6 +18,7 @@
 //    2. PUTTING IT TOGETHER
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError, CHANGING_TEXT, tellFailure } from '../data/connection.js';
+import { rememberHeights } from './card-heights.js';
 import { html } from './html.js';
 import { failureBox, loadingBox, togglePin } from './parts.js';
 import { rememberPressed } from './pressed.js';
@@ -130,7 +131,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // ── 2.1 Drawing ───────────────────────────────────────────────────────
   function draw() {
     const topLine = opened.old !== null && oldPageLine(opened.old);
+    const heights = rememberHeights(view);
     view.innerHTML = html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text;
+    heights.giveBack();
     pages.current.onShown?.(view);
   }
 
