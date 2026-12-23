@@ -54,9 +54,11 @@ select{appearance:none;-webkit-appearance:none}
 :is(#view,#modal-root,.locked-screen) select{padding-left:44px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:left 14px center;background-size:21px}
-:is(#view,#modal-root,.locked-screen) input[type=date]{direction:ltr;text-align:right}
-input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;top:50%;width:21px;height:21px;margin:-10.5px 0 0;padding:0;cursor:pointer;opacity:1;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h2'/%3E%3C/svg%3E") center/21px no-repeat}
+/* the calendar is a picture of the box itself, since an iPhone has no button there; the browser's own button lies over it, unseen */
+:is(#view,#modal-root,.locked-screen) input[type=date]{direction:ltr;text-align:right;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h2'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:left 14px center;background-size:21px}
+input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;top:50%;width:21px;height:21px;margin:-10.5px 0 0;padding:0;cursor:pointer;opacity:0}
 .qdate-t{right:14px;font-family:var(--f-field);font-size:16px;font-weight:500}
 /* the search box: the glass on the left; once something is typed the × takes its place */
 #view .search input,#modal-root .search input{padding-inline-start:14px!important;padding-inline-end:46px!important}

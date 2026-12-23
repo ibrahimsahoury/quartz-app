@@ -8,6 +8,8 @@ let androidOffer = null;   // the browser's own question, kept until he presses 
 
 export const isIphone = () => /iPhone|iPad/.test(navigator.userAgent);
 export const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Open from the icon of an iPhone or an iPad: only they have this word
+export const isOnAppleIcon = () => navigator.standalone === true;
 
 // Call it once, when the app starts.
 export function prepareInstalling() {
