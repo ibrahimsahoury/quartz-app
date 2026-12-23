@@ -6,6 +6,7 @@
  "app/data/connection.js",
  "app/data/passkey.js",
  "app/data/patient-fetch.js",
+ "app/data/phone-store.js",
  "app/data/program.js",
  "app/data/screen-lock.js",
  "app/data/session.js",

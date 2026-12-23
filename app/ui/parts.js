@@ -171,6 +171,7 @@ const INPUT_KINDS = {
   amount: html`type="text" inputmode="decimal" dir="ltr"`,
   phone:  html`type="tel" inputmode="tel" dir="ltr"`,
   latin:  html`type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
+  email:  html`type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
 };
 
 export function textField({ name, label, value = '', kind = 'text', placeholder = '', maxLength = 80, isOptional = false, unit = '',

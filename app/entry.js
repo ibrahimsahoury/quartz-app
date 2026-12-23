@@ -7,9 +7,9 @@
 //    2. START
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './data/connection.js';
-import { keepVersion, keptVersion, newestVersion, PROGRAM_PAGE } from './data/program.js';
+import { isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
 import { connectThisPhone } from './data/this-phone.js';
-import { loginPage, setupPage } from './screens/login.js';
+import { loginPage, setupPage, stoppedPage } from './screens/login.js';
 import { prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
 
@@ -48,6 +48,16 @@ const waitedLongEnough = () => new Promise((_resolve, reject) => {
   setTimeout(() => reject(new ActionError('الإنترنت ضعيف. حاول مرة أخرى.', true)), LONGEST_WAIT_MS);
 });
 
+// The database doesn't let him in any more. When the owner stopped the program for everybody, it goes from this phone too.
+async function sendHimOut() {
+  if (await app.connection.isProgramStopped()) {
+    await takeProgramAway();
+  }
+  await app.connection.logOut();
+  isSignedIn = false;
+  app.pages.refresh();
+}
+
 // A page that is only «جارٍ التحميل…»: when its work ends, the program opens in its place.
 const openingPage = {
   load: async () => {
@@ -55,9 +65,7 @@ const openingPage = {
     try {
       const version = await (kept === null ? askForVersion() : Promise.race([askForVersion(), waitedLongEnough()]));
       if (version === null) {
-        await app.connection.logOut();
-        isSignedIn = false;
-        app.pages.refresh();
+        await sendHimOut();
         return;
       }
       await keepVersion(app.connection, version, showProgress);
@@ -79,13 +87,20 @@ const openingPage = {
 // ──────────────────────────────────────────────────────────────────────
 //  2. START
 // ──────────────────────────────────────────────────────────────────────
-const signedOutPages = { login: loginPage(app), setup: setupPage(app) };
+const signedOutPages = { login: loginPage(app), setup: setupPage(app), stopped: stoppedPage(app) };
+
+function signedOutName(address) {
+  if (address.startsWith('setup')) {
+    return 'setup';
+  }
+  return isTakenAway() && address !== 'login' ? 'stopped' : 'login';   // #login: the owner signs in where the program was taken away
+}
 
 function findPage(address) {
   if (isSignedIn) {
     return { name: 'opening', page: openingPage };
   }
-  const name = address.startsWith('setup') ? 'setup' : 'login';
+  const name = signedOutName(address);
   return { name, page: signedOutPages[name] };
 }
 

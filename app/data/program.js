@@ -7,7 +7,9 @@
 //  CONTENTS
 //    1. WHAT IS ON THE PHONE
 //    2. DOWNLOADING
+//    3. TAKING IT AWAY
 // ══════════════════════════════════════════════════════════════════════
+import { removeAllFromPhone } from './phone-store.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT IS ON THE PHONE
@@ -15,6 +17,7 @@
 const PROGRAM_COPY = 'quartz-program';   // shell/service-worker.js gives the files from here
 const VERSION_FILE = 'version.json';
 export const PROGRAM_PAGE = 'program/app/index.html';
+export const LOGIN_PLACE  = '../../';   // from the program's page back to the open login page
 
 const addressOf = (path) => new URL(`program/${path}`, document.baseURI).href;
 
@@ -92,5 +95,28 @@ export async function keepVersion(connection, version, onProgress) {
   await Promise.all(oldPaths.map((path) => copies.delete(addressOf(path))));
   await copies.put(addressOf(VERSION_FILE), new Response(JSON.stringify(version)));
 }
+
+// ──────────────────────────────────────────────────────────────────────
+//  3. TAKING IT AWAY
+// ──────────────────────────────────────────────────────────────────────
+const OUR_KEYS  = 'quartz.';   // how each of ours begins: other programs of this address have theirs in the same place
+const TAKEN_KEY = 'quartz.program-taken';
+
+// What belongs to the phone and stays: the secret that the owner approved it by, how he signs in, and what he answered about notifications.
+// The session ends by signing out, right after.
+const KEYS_OF_PHONE = ['quartz.device', 'quartz.session', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked', 'quartz.push'];
+
+// The owner stopped the program for everybody: it goes from this phone, with all the work on it.
+// ! What was not sent yet is lost: the owner wants it so.
+export async function takeProgramAway() {
+  await caches.delete(PROGRAM_COPY);
+  await removeAllFromPhone();
+  const keysOfWork = Object.keys(localStorage).filter((key) => key.startsWith(OUR_KEYS) && !KEYS_OF_PHONE.includes(key));
+  keysOfWork.forEach((key) => localStorage.removeItem(key));
+  localStorage.setItem(TAKEN_KEY, 'yes');
+}
+
+export const isTakenAway = () => localStorage.getItem(TAKEN_KEY) !== null;
+export const letProgramBack = () => localStorage.removeItem(TAKEN_KEY);
 
 // ════════════════════════════ END OF FILE ════════════════════════════

@@ -4,6 +4,7 @@
 //  The screens never talk to Supabase themselves. They get a `connection` made here:
 //    connection.logIn(username, pin) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
+//    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.isSignedIn() · readAccount(): who is signed in · readRows(source, options) · readRowsOf(source, column, ids, options)
 //    connection.readYear() · lookAtYear(id): the closed year he looks at, or null for the open one
 //    connection.readProgramFile(path): a file of the program itself, for the login page
@@ -39,11 +40,14 @@ const REASONS = {
   23503: { reason: 'in_use',      text: 'لا يمكن حذفه لأنه مستعمل.' },
   42501: { reason: 'not_allowed', text: 'ليست لديك صلاحية لهذا الإجراء.' },
   25006: { reason: 'looking',     text: 'هذه السنة مغلقة، وهي للاطلاع فقط.' },
+  '40P01': { reason: 'at_once',   text: 'حفظ جهاز آخر على الورقة نفسها في اللحظة نفسها. حاول مرة أخرى.' },
 };
+// The database's own code for: this was saved before with something else in it (supabase/migrations/…4500_returns_as_seen.sql, section 4)
+export const SAVED_BEFORE = 'QZ001';
 
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
-  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking' or ''
+  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE or ''
   constructor(message, isOffline = false, reason = '') {
     super(message);
     this.isOffline = isOffline;
@@ -75,7 +79,7 @@ function readableError(error, status) {
   }
   const isWrittenForPeople = /[\u0600-\u06FF]/.test(error.message);
   if (isWrittenForPeople) {
-    return new ActionError(error.message);
+    return new ActionError(error.message, false, error.code === SAVED_BEFORE ? SAVED_BEFORE : '');
   }
   const known = REASONS[error.code];
   if (known !== undefined) {
@@ -121,8 +125,8 @@ async function askServer(supabase, name, body) {
 const askLoginServer = (supabase, body) => askServer(supabase, 'login', body);
 
 // who: { action: 'login', username, pin }, or { action: 'passkey_login', … } with what passkey.js signed
-// → 'ok', 'wrong', 'locked', 'stopped', 'device_waiting' or 'device_refused'; with a passkey also 'expired', or 'unknown' when nobody has
-//   this key any more
+// → 'ok', 'wrong', 'locked', 'stopped', 'program_stopped', 'device_waiting' or 'device_refused'; with a passkey also 'expired', or 'unknown'
+//   when nobody has this key any more
 async function logIn(supabase, session, storage, deviceLabel, who) {
   const answer = await askLoginServer(supabase, { ...who, device_token: deviceToken(storage), device_label: deviceLabel });
   if (answer.result === 'ok') {
@@ -257,9 +261,13 @@ async function deleteRow(supabase, table, id) {
   }
 }
 
+// Tells the database one content from another under the same request_id: a second try with another amount is not answered as if saved.
+const CONTENT_HEADER = 'x-quartz-content';
+
 // Runs one database function: it saves everything the action touches, or nothing. → its answer
-async function askDatabase(supabase, name, values) {
-  const { data, error, status } = await supabase.rpc(name, values);
+async function askDatabase(supabase, name, values, mark = null) {
+  const request = supabase.rpc(name, values);
+  const { data, error, status } = await (mark === null ? request : request.setHeader(CONTENT_HEADER, mark));
   if (error) {
     throw readableError(error, status);
   }
@@ -274,7 +282,7 @@ async function runAction(supabase, unanswered, name, values = {}) {
   }
   const { mark, requestId } = await unanswered.write(name, values);
   try {
-    const answer = await askDatabase(supabase, name, { ...values, request_id: requestId });
+    const answer = await askDatabase(supabase, name, { ...values, request_id: requestId }, mark);
     unanswered.strike(mark);
     return answer;
   } catch (error) {
@@ -357,8 +365,8 @@ function withYear(supabase, yearId) {
 // supabase: createClient(PROJECT_URL, PUBLISHABLE_KEY) · session: who is signed in (session.js) · storage: localStorage ·
 // deviceLabel: what the owner reads when he approves the phone, e.g. 'iPhone — Safari'
 export function createConnection({ supabase, session, storage, deviceLabel }) {
-  const forgottenPin = (action, username, more = {}) =>
-    askLoginServer(supabase, { action, username, device_token: deviceToken(storage), ...more }).then((answer) => answer.result);
+  const askLogin = (body) => askLoginServer(supabase, body).then(({ result }) => result);
+  const forgottenPin = (action, username, more = {}) => askLogin({ action, username, device_token: deviceToken(storage), ...more });
 
   const unanswered = createUnanswered(storage);
   let lookedAtYearId = null;
@@ -379,12 +387,19 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     logInWithPasskey: (signed) => logIn(supabase, session, storage, deviceLabel, { action: 'passkey_login', ...signed }),
     checkMyPin:   (pin) => checkMyPin(supabase, storage, pin),
     changeMyPin:  (oldPin, newPin) => changeMyPin(supabase, storage, oldPin, newPin),
+    hasOwner:     () => askLogin({ action: 'has_owner' }).then((answer) => answer === 'yes'),
+    isProgramStopped: () => askLogin({ action: 'is_program_stopped' }).then((answer) => answer === 'yes'),
     // → 'ok', 'wrong_code' or 'done_before'
-    createOwner:  ({ setupCode, name, username, pin }) =>
-      askLoginServer(supabase, { action: 'create_owner', setup_code: setupCode, name, username, pin }).then((answer) => answer.result),
+    createOwner:  ({ setupCode, name, username, pin }) => askLogin({ action: 'create_owner', setup_code: setupCode, name, username, pin }),
     askNewPin:    (username) => forgottenPin('ask_new_pin', username),
     newPinState:  (username) => forgottenPin('new_pin_state', username),
     chooseNewPin: (username, newPin) => forgottenPin('choose_new_pin', username, { new_pin: newPin }),
+    // The owner's email. → 'sent', 'wrong', 'locked' (his PIN), 'address_refused' or 'too_soon'
+    sendEmailCode: (email, pin) => askLogin({ action: 'send_email_code', email, pin }),
+    // → 'ok' or 'wrong'
+    saveEmail:    (code) => askLogin({ action: 'save_email', code }),
+    // The code that reached him, and the PIN he wants. → 'ok', 'wrong' or 'locked'
+    recover:      (username, code, newPin) => forgottenPin('recover', username, { code, new_pin: newPin, device_label: deviceLabel }),
     // did somebody sign in on this phone before, and not sign out? The database still decides if his session is good
     isSignedIn:   () => session.isKept(),
     readAccount:  () => readAccount(supabase, session),

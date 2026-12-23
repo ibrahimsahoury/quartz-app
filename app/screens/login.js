@@ -1,8 +1,10 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📄 app/screens/login.js — everything before the program opens.
-//  #login: signing in with the PIN, the face or the finger; «نسيت رقمي السري», and choosing the new PIN after the owner approved.
+//  #login: signing in with the PIN, the face or the finger; «نسيت رقمي السري», and choosing the new PIN after the owner approved. The owner
+//  himself chooses his with a code that reached his email.
 //  #setup: the owner's account, once, with his one-time code. #setup=CODE fills the code by itself.
 //  #change-pin: an employee whose PIN the owner gave chooses his own first.
+//  #stopped: in place of the program while the owner has stopped it for everybody.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. THE CARD
@@ -11,9 +13,11 @@
 //    4. FORGOTTEN PIN
 //    5. THE OWNER'S FIRST TIME
 //    6. CHOOSING HIS OWN PIN
+//    7. STOPPED FOR EVERYBODY
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from '../data/connection.js';
 import { canUsePasskey, forgetPasskey, keptPasskey, signWithPasskey } from '../data/passkey.js';
+import { letProgramBack } from '../data/program.js';
 import { html } from '../ui/html.js';
 import { smallIcon } from '../ui/icons.js';
 import { canInstall, installApp } from '../ui/install.js';
@@ -43,6 +47,23 @@ export function cardPage({ title, text = '', message = '', submit, fields, submi
   </section></div>`;
 }
 
+// The two boxes of a new PIN
+const newPinFields = () => html`
+  ${pinField({ name: 'pin', label: 'الرقم السري الجديد', hint: PIN_HINT })}
+  ${pinField({ name: 'repeated', label: 'أعد كتابة الرقم الجديد' })}`;
+
+// The code that reached the owner's email, here and in «حسابي»
+export const codeField = () => textField({ name: 'code', label: 'الرمز', kind: 'digits', maxLength: 12, autocomplete: 'one-time-code' });
+export const WRONG_CODE = 'الرمز غير صحيح أو انتهى وقته. استعمل آخر رمز وصلك.';
+
+export function readCode(form) {
+  const code = latinDigits(form.elements.code.value).replaceAll(' ', '');
+  if (code === '') {
+    throw new ActionError('أدخل الرمز الذي وصل إلى بريدك.');
+  }
+  return code;
+}
+
 // The button under the form, here and on the locked screen
 export const fingerButton = (label) => html`<button type="button" class="btn big au-bio" data-act="useFinger">
   ${smallIcon('fingerprint', 24)}<span>${label}</span></button>`;
@@ -59,11 +80,12 @@ function readUsername(form) {
 //  2. LOGIN
 // ──────────────────────────────────────────────────────────────────────
 const LOGIN_ANSWERS = {
-  wrong:          'اسم المستخدم أو الرقم السري غير صحيح.',
-  locked:         'محاولات خاطئة كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى، أو راجع المدير.',
-  stopped:        'حسابك موقوف، راجع المدير.',
-  device_waiting: 'هذا الجهاز جديد، وقد وصل طلبه إلى المدير. ادخل من جديد بعد أن يوافق.',
-  device_refused: 'رفض المدير دخول هذا الجهاز. راجع المدير.',
+  wrong:           'اسم المستخدم أو الرقم السري غير صحيح.',
+  locked:          'محاولات خاطئة كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى، أو راجع المدير.',
+  stopped:         'حسابك موقوف، راجع المدير.',
+  program_stopped: 'أوقف المدير البرنامج الآن. لا يمكن الدخول حتى يشغّله من جديد.',
+  device_waiting:  'هذا الجهاز جديد، وقد وصل طلبه إلى المدير. ادخل من جديد بعد أن يوافق.',
+  device_refused:  'رفض المدير دخول هذا الجهاز. راجع المدير.',
 };
 
 export function loginPage(app) {
@@ -90,14 +112,19 @@ export function loginPage(app) {
       fields: html`${usernameField(shownUsername())}${pinField({ name: 'pin', label: 'الرقم السري', autocomplete: 'current-password' })}`,
     }),
     forgot: () => cardPage({
-      title: 'نسيت رقمي السري', message: state.message, submit: 'askNewPin', submitLabel: 'إرسال', links: backLink,
+      title: 'نسيت رقمي السري', message: state.message, submit: 'askNewPin', submitLabel: 'إرسال',
       text: 'أدخل اسم المستخدم، فيصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا من هذا الجهاز نفسه واختر رقمك الجديد.',
       fields: usernameField(state.username),
+      links: html`<button type="button" class="linkb" data-act="haveCode">أنا المدير ومعي رمز من بريدي</button>${backLink}`,
     }),
     choose: () => cardPage({
       title: 'اختر رقمك السري الجديد', message: 'وافق المدير على طلبك.', submit: 'choosePin', submitLabel: 'حفظ ودخول', links: backLink,
-      fields: html`${pinField({ name: 'pin', label: 'الرقم السري الجديد', hint: PIN_HINT })}
-        ${pinField({ name: 'repeated', label: 'أعد كتابة الرقم الجديد' })}`,
+      fields: newPinFields(),
+    }),
+    code: () => cardPage({
+      title: 'استعادة الرقم السري للمدير', submit: 'recover', submitLabel: 'حفظ ودخول', links: backLink,
+      text: 'اكتب آخر رمز وصل إلى بريدك الإلكتروني. إن لم تجده فابحث عنه في البريد غير المرغوب فيه.',
+      fields: html`${usernameField(state.username)}${codeField()}${newPinFields()}`,
     }),
   };
 
@@ -135,6 +162,17 @@ export function loginPage(app) {
         await enter(state.username, pin);
       },
       askNewPin: (form) => askNewPin(app, state, readUsername(form), moveTo),
+      haveCode: () => moveTo('code'),
+      recover: async (form) => {
+        state.username = readUsername(form);
+        const code = readCode(form);
+        const pin = readNewPin(form.elements.pin.value, form.elements.repeated.value);
+        const answer = await app.connection.recover(state.username, code, pin);
+        if (answer !== 'ok') {
+          throw new ActionError(RECOVERY_ANSWERS[answer]);
+        }
+        await enter(state.username, pin);
+      },
       choosePin: async (form) => {
         const pin = readNewPin(form.elements.pin.value, form.elements.repeated.value);
         const answer = await app.connection.chooseNewPin(state.username, pin);
@@ -187,6 +225,11 @@ async function explainFinger() {
 // ──────────────────────────────────────────────────────────────────────
 //  4. FORGOTTEN PIN
 // ──────────────────────────────────────────────────────────────────────
+const RECOVERY_ANSWERS = {
+  wrong:  WRONG_CODE,
+  locked: 'محاولات خاطئة كثيرة. انتظر ساعة ثم حاول مرة أخرى.',
+};
+
 // Sends the request; or, when the owner already answered the last one, shows his answer.
 async function askNewPin(app, state, username, moveTo) {
   state.username = username;
@@ -197,7 +240,7 @@ async function askNewPin(app, state, username, moveTo) {
   }
   await app.connection.askNewPin(username);
   // the same words for every username, so nobody learns which ones exist
-  moveTo('forgot', 'وصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا وأدخل اسم المستخدم نفسه.');
+  moveTo('forgot', 'وصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا وأدخل اسم المستخدم نفسه. وإن كنت المدير فسيصل رمز إلى بريدك.');
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -212,6 +255,12 @@ export function setupPage(app) {
   const codeInAddress = () => decodeURIComponent(location.hash.split('=')[1] ?? '');
 
   return {
+    // his old link brings him here again after his account was made
+    load: async () => {
+      if (await app.connection.hasOwner()) {
+        app.pages.goInstead('login');
+      }
+    },
     render: () => cardPage({
       title: 'إعداد حساب المدير', submit: 'createOwner', submitLabel: 'إنشاء الحساب والدخول',
       text: 'هذه الخطوة لمرة واحدة فقط. اختر اسم المستخدم والرقم السري اللذين ستدخل بهما دائماً.',
@@ -256,9 +305,7 @@ export const PIN_CHANGE_ANSWERS = {
 
 // The three boxes of a PIN change, here and in «حسابي».
 export const pinChangeFields = () => html`
-  ${pinField({ name: 'oldPin', label: 'الرقم السري الحالي', autocomplete: 'current-password' })}
-  ${pinField({ name: 'pin', label: 'الرقم السري الجديد', hint: PIN_HINT })}
-  ${pinField({ name: 'repeated', label: 'أعد كتابة الرقم الجديد' })}`;
+  ${pinField({ name: 'oldPin', label: 'الرقم السري الحالي', autocomplete: 'current-password' })}${newPinFields()}`;
 
 export async function changePin(app, form) {
   const oldPin = latinDigits(form.elements.oldPin.value).trim();
@@ -286,6 +333,47 @@ export function changePinPage(app) {
         notice('تم حفظ رقمك السري');
       },
       logOut: () => app.logOut(),
+    },
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  7. STOPPED FOR EVERYBODY
+// ──────────────────────────────────────────────────────────────────────
+// The program is not on this phone any more. The owner himself can still sign in from here.
+export function stoppedPage(app) {
+  // → is it stopped still? When it runs again the login page takes this one's place
+  async function askAgain() {
+    const isStopped = await app.connection.isProgramStopped();
+    if (!isStopped) {
+      letProgramBack();
+      app.pages.goInstead('login');
+    }
+    return isStopped;
+  }
+
+  return {
+    load: async () => {
+      try {
+        await askAgain();
+      } catch (error) {
+        if (!(error instanceof ActionError)) {
+          throw error;
+        }   // without internet: as far as this phone knows it is stopped
+      }
+    },
+    render: () => cardPage({
+      title: 'البرنامج متوقف الآن', submit: 'tryAgain', submitLabel: 'حاول مرة أخرى', fields: '',
+      text: 'أوقفه المدير عن الجميع. عندما يشغّله من جديد تدخل من هنا برقمك السري.',
+      links: html`<button type="button" class="linkb" data-act="signInAsOwner">دخول المدير</button>`,
+    }),
+    actions: {
+      tryAgain: async () => {
+        if (await askAgain()) {
+          throw new ActionError('ما زال البرنامج متوقفاً.');
+        }
+      },
+      signInAsOwner: () => app.pages.goTo('login'),
     },
   };
 }
