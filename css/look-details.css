@@ -38,23 +38,23 @@
    ────────────────────────────────────────────────────────────────── */
 label,.lbl,.lbl-t,.sl-lbl,.sl-flbl,.nv-elbl{font-size:13px;line-height:21px;color:var(--fg)}
 .opt-t{font-size:inherit;font-weight:700;color:inherit}
-:is(#view,#modal-root) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;
+:is(#view,#modal-root,.locked-screen) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;
   background-color:var(--surface);font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px;text-align:start}
-:is(#view,#modal-root) input:is([inputmode=numeric],[inputmode=decimal],[type=number],[type=tel],.ltr,[dir=ltr]){text-align:right}
+:is(#view,#modal-root,.locked-screen) input:is([inputmode=numeric],[inputmode=decimal],[type=number],[type=tel],.ltr,[dir=ltr]){text-align:right}
 textarea{resize:none!important}
-:is(#view,#modal-root) :is(input,textarea)[readonly],.sl-ro{background-color:var(--surface-2);color:#704a3e;border-color:var(--edge-line)}
+:is(#view,#modal-root,.locked-screen) :is(input,textarea)[readonly],.sl-ro{background-color:var(--surface-2);color:#704a3e;border-color:var(--edge-line)}
 input::placeholder,textarea::placeholder{color:#704a3e;opacity:1}
-:is(#view,#modal-root) :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea):focus{outline:3px solid var(--accent-soft);outline-offset:0;border-color:var(--accent-ink)}
-:is(#view,#modal-root) :is(input,select).bad{border-color:var(--bad);color:var(--bad);box-shadow:none}
+:is(#view,#modal-root,.locked-screen) :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea):focus{outline:3px solid var(--accent-soft);outline-offset:0;border-color:var(--accent-ink)}
+:is(#view,#modal-root,.locked-screen) :is(input,select).bad{border-color:var(--bad);color:var(--bad);box-shadow:none}
 .sl-picker,.sl-ro{min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px}
 .sl-picker.unset{font-weight:500}
 .sl-picker .fi{width:21px;height:21px;color:var(--fg)}
 /* the list and date boxes: the look's own arrow and calendar, on the left */
 select{appearance:none;-webkit-appearance:none}
-:is(#view,#modal-root) select{padding-left:44px;
+:is(#view,#modal-root,.locked-screen) select{padding-left:44px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:left 14px center;background-size:21px}
-:is(#view,#modal-root) input[type=date]{direction:ltr;text-align:right}
+:is(#view,#modal-root,.locked-screen) input[type=date]{direction:ltr;text-align:right}
 input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;top:50%;width:21px;height:21px;margin:-10.5px 0 0;padding:0;cursor:pointer;opacity:1;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h2'/%3E%3C/svg%3E") center/21px no-repeat}
 .qdate-t{right:14px;font-family:var(--f-field);font-size:16px;font-weight:500}
@@ -65,7 +65,7 @@ input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;
 .search:has(.sclear:not([hidden])) .sic{display:none}
 .search .sclear{inset-inline-end:8px}
 /* the secret number: the eye on the left */
-#view .pinw>input[data-pin],#modal-root .pinw>input[data-pin]{padding:10px 14px 10px 50px;text-align:right;letter-spacing:.12em}
+:is(#view,#modal-root,.locked-screen) .pinw>input[data-pin]{padding:10px 14px 10px 50px;text-align:right;letter-spacing:.12em}
 .pineye{right:auto;left:0;color:var(--fg)}
 .pineye svg{width:21px;height:21px}
 
@@ -88,8 +88,8 @@ input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;
 .stepper{gap:9px;border:0;border-radius:0;background:none;overflow:visible}
 .stepper button{width:33px;min-height:36px;height:36px;border:1px solid var(--edge-line);border-radius:10px;background:var(--surface);font-size:16px;font-weight:700;line-height:20px}
 #view .stepper input,#modal-root .stepper input{width:52px;min-height:36px;height:36px;padding:0;border:0;background:none;text-align:center;font:700 21px/27px var(--f-num)}
-:is(#view,#modal-root) input[type=checkbox]:not(:is(.pm,.au-notify) input){appearance:none;-webkit-appearance:none;width:26px;height:26px;min-height:0;margin:0;border:1px solid var(--edge-line);border-radius:7px;background:var(--surface) center/20px no-repeat;cursor:pointer;flex:none}
-:is(#view,#modal-root) input[type=checkbox]:not(:is(.pm,.au-notify) input):checked{border-color:var(--accent);background-color:var(--accent);
+:is(#view,#modal-root,.locked-screen) input[type=checkbox]:not(:is(.pm,.au-notify) input){appearance:none;-webkit-appearance:none;width:26px;height:26px;min-height:0;margin:0;border:1px solid var(--edge-line);border-radius:7px;background:var(--surface) center/20px no-repeat;cursor:pointer;flex:none}
+:is(#view,#modal-root,.locked-screen) input[type=checkbox]:not(:is(.pm,.au-notify) input):checked{border-color:var(--accent);background-color:var(--accent);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E")}
 
 /* ──────────────────────────────────────────────────────────────────

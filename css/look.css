@@ -33,7 +33,7 @@
 }
 /* Nearly every word is bold and dark brown in the drawings: the grey-brown stays for the bars and the locked boxes */
 body{font-size:14px;font-weight:700;line-height:1.65}
-#view,#modal-root{--muted:var(--fg)}
+#view,#modal-root,.locked-screen{--muted:var(--fg)}
 main#view{padding-top:20px}
 .wrap>div:empty,.sl-form>div:empty{display:none}         /* a place filled later takes no room while it is empty */
 .wrap{max-width:1170px}
