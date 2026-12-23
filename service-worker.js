@@ -1,5 +1,6 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 service-worker.js — gives the program its files from the phone, and opens it without internet.
+//  📄 service-worker.js — gives the program its files from the phone, opens it without internet, and shows the notifications that come
+//  while it is closed.
 //
 //  Two kinds of files under the one address:
 //    program/…   downloaded after signing in by app/data/program.js, and given from the phone only
@@ -10,7 +11,8 @@
 //  CONTENTS
 //    1. PLACES
 //    2. GIVING A FILE
-//    3. EVENTS
+//    3. NOTIFICATIONS
+//    4. EVENTS
 // ══════════════════════════════════════════════════════════════════════
 
 // ──────────────────────────────────────────────────────────────────────
@@ -19,6 +21,8 @@
 const LOGIN_COPY   = 'quartz-login';     // the program's own copy is made by app/data/program.js
 const HOME         = self.registration.scope;
 const PROGRAM      = `${HOME}program/`;
+const ICON         = `${PROGRAM}app/icons/icon-192.png`;
+const BADGE        = `${PROGRAM}app/icons/badge-96.png`;   // the small white mark in the top bar of an Android
 
 // ──────────────────────────────────────────────────────────────────────
 //  2. GIVING A FILE
@@ -52,7 +56,28 @@ async function keepLoginPage() {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  3. EVENTS
+//  3. NOTIFICATIONS
+// ──────────────────────────────────────────────────────────────────────
+// message: as supabase/functions/push/actions.ts writes it. A newer iPhone reads it and shows it without asking this file.
+// ! every message must show something: a browser stops the messages of a program that shows nothing
+function showMessage({ notification: { title, navigate, ...look } }) {
+  return self.registration.showNotification(title, { ...look, renotify: true, icon: ICON, badge: BADGE, data: { address: navigate } });
+}
+
+// Goes to the address in the program that is open on this phone, or opens it there.
+async function openProgram(address) {
+  const windows = await self.clients.matchAll({ type: 'window' });
+  const program = windows.find(({ url }) => url.startsWith(PROGRAM));
+  if (program === undefined) {
+    await self.clients.openWindow(address);
+    return;
+  }
+  await program.focus();
+  await program.navigate(address);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  4. EVENTS
 // ──────────────────────────────────────────────────────────────────────
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -65,6 +90,11 @@ self.addEventListener('fetch', (event) => {
     return;   // the database
   }
   event.respondWith(request.url.startsWith(PROGRAM) ? programFile(request) : loginFile(request));
+});
+self.addEventListener('push', (event) => event.waitUntil(showMessage(event.data.json())));
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openProgram(event.notification.data.address));
 });
 
 // ════════════════════════════ END OF FILE ════════════════════════════

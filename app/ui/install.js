@@ -6,8 +6,8 @@ import { explain } from './windows.js';
 
 let androidOffer = null;   // the browser's own question, kept until he presses the button
 
-const isIphone = () => /iPhone|iPad/.test(navigator.userAgent);
-const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isIphone = () => /iPhone|iPad/.test(navigator.userAgent);
+export const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 // Call it once, when the app starts.
 export function prepareInstalling() {

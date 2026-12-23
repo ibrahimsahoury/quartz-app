@@ -125,6 +125,11 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
         location.hash = address;
       }
     },
+    // Goes on to another address in place of this one, so the phone's back button doesn't come here again.
+    goInstead: (address) => {
+      history.replaceState(null, '', `#${address}`);
+      return show(address);
+    },
   };
   listenTo(view, pages);
   window.addEventListener('hashchange', pages.refresh);

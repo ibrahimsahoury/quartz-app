@@ -8,6 +8,7 @@
 //    connection.readYear() · lookAtYear(id): the closed year he looks at, or null for the open one
 //    connection.readProgramFile(path): a file of the program itself, for the login page
 //    connection.askAssistant({ task, photo or text, choices }): what is read in a photo or a text
+//    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row) · deleteRow(table, id) · runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
 //  Every failure is an ActionError whose message can be shown to the employee as it is.
 // ══════════════════════════════════════════════════════════════════════
@@ -105,7 +106,7 @@ function deviceToken(storage) {
 // ──────────────────────────────────────────────────────────────────────
 //  3. SIGNING IN
 // ──────────────────────────────────────────────────────────────────────
-// Every request to a server function (supabase/functions): 'login' or 'assistant'. → its answer
+// Every request to a server function (supabase/functions): 'login', 'assistant' or 'push'. → its answer
 async function askServer(supabase, name, body) {
   const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
@@ -397,6 +398,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     uploadPhoto:  (folder, blob) => uploadPhoto(supabase, folder, blob),
     photoAddresses: (paths) => photoAddresses(supabase, paths),
     askAssistant: (question) => askServer(supabase, 'assistant', question).then(({ answer }) => answer),
+    readPushKey:  () => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key),
     readProgramFile: (path) => readProgramFile(supabase, path),
   };
 }
