@@ -3,6 +3,7 @@
 //
 //  A phone gets one before anybody signs in on it, because that is when the app is installed (app/entry.js). Whoever signs in may change it:
 //  the owner always has QUARTZ, and an employee the look that he has already (app/main.js).
+//  ! QUARTZ shows only where the owner signed in. The address of a page proves nothing: he may send his own to an employee.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. ON THIS PHONE
@@ -17,11 +18,11 @@ import { HOME, LOGIN_COPY } from './program.js';
 const LOOK_KEY  = 'quartz.look';
 const LOOK_NOTE = `${HOME}look`;   // the same for shell/service-worker.js, which can't read localStorage
 
-// → { look, heldUntil }, or null on a new phone. heldUntil: null when nobody else can get it
+// → { look, heldUntil, isHis }, or null on a new phone. heldUntil: null when nobody else can get it. isHis: the owner signed in here
 export const keptLook = () => JSON.parse(localStorage.getItem(LOOK_KEY));
 
 // The database holds a look for a phone for some days (migration …4200_app_looks.sql). After them somebody else may have it.
-export const isStillHeld = ({ heldUntil }) => heldUntil === null || Date.now() < Date.parse(heldUntil);
+const isStillHeld = (heldUntil) => heldUntil === null || Date.now() < Date.parse(heldUntil);
 
 // What the app is called on this phone
 export const appName = () => LOOK_NAMES[keptLook()?.look] ?? 'البرنامج';
@@ -30,8 +31,8 @@ export const appName = () => LOOK_NAMES[keptLook()?.look] ?? 'البرنامج';
 export const ICON = 'icon-192.png';
 export const lookFile = (look, fileName = '') => `${HOME}${look}/${fileName}`;
 
-export async function keepLook({ look, heldUntil }) {
-  localStorage.setItem(LOOK_KEY, JSON.stringify({ look, heldUntil }));
+export async function keepLook({ look, heldUntil, isHis = false }) {
+  localStorage.setItem(LOOK_KEY, JSON.stringify({ look, heldUntil, isHis }));
   const copies = await caches.open(LOGIN_COPY);
   await copies.put(LOOK_NOTE, new Response(look));
   // the page that the app opens, and its picture, for a day without internet
@@ -45,7 +46,10 @@ export async function keepLook({ look, heldUntil }) {
 // ──────────────────────────────────────────────────────────────────────
 //  2. WHOSE IS IT
 // ──────────────────────────────────────────────────────────────────────
-export const OWNERS_OWN = { look: OWNER_LOOK, heldUntil: null };
+const OWNERS_OWN = { look: OWNER_LOOK, heldUntil: null, isHis: true };
+
+// May a page of the browser show this look? The database holds the fifteen for a time, and QUARTZ needs the owner's mark.
+export const mayShow = ({ look, heldUntil, isHis }) => (look === OWNER_LOOK ? isHis === true : isStillHeld(heldUntil));
 
 // The look of whoever signed in here. isIcon: the program is open from its icon, and an icon can't change.
 // → { look, heldUntil }, or null: the phone goes on with the one it has

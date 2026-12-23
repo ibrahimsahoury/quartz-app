@@ -31,8 +31,9 @@ import { explain, notice } from '../ui/windows.js';
 // ──────────────────────────────────────────────────────────────────────
 const PIN_HINT = `أرقام فقط، ${PIN_MIN_DIGITS} أرقام على الأقل.`;
 
+// Long enough for the owner's email, which is as good as his user name
 const usernameField = (value) =>
-  textField({ name: 'username', label: 'اسم المستخدم', kind: 'latin', value, maxLength: 30, autocomplete: 'username' });
+  textField({ name: 'username', label: 'اسم المستخدم', kind: 'latin', value, maxLength: 100, autocomplete: 'username' });
 
 // The white card in the middle. submit: the action of its form; message: a good word above the form.
 export function cardPage({ title, text = '', message = '', submit, fields, submitLabel, links = null }) {
@@ -56,6 +57,7 @@ const newPinFields = () => html`
 // The code that reached the owner's email, here and in «حسابي»
 export const codeField = () => textField({ name: 'code', label: 'الرمز', kind: 'digits', maxLength: 12, autocomplete: 'one-time-code' });
 export const WRONG_CODE = 'الرمز غير صحيح أو انتهى وقته. استعمل آخر رمز وصلك.';
+const TOO_MANY_CODES = 'محاولات خاطئة كثيرة. انتظر ساعة ثم حاول مرة أخرى.';
 
 export function readCode(form) {
   const code = latinDigits(form.elements.code.value).replaceAll(' ', '');
@@ -87,10 +89,13 @@ const LOGIN_ANSWERS = {
   program_stopped: 'أوقف المدير البرنامج الآن. لا يمكن الدخول حتى يشغّله من جديد.',
   device_waiting:  'هذا الجهاز جديد، وقد وصل طلبه إلى المدير. ادخل من جديد بعد أن يوافق.',
   device_refused:  'رفض المدير دخول هذا الجهاز. راجع المدير.',
+  wrong_code:      WRONG_CODE,
+  code_locked:     TOO_MANY_CODES,
 };
 
 export function loginPage(app) {
-  const state = { step: 'login', username: '', message: '' };
+  // pin: kept only while the owner looks for the code that lets his new phone in
+  const state = { step: 'login', username: '', pin: '', message: '' };
 
   function moveTo(step, message = '') {
     state.step = step;
@@ -127,18 +132,32 @@ export function loginPage(app) {
       text: 'اكتب آخر رمز وصل إلى بريدك الإلكتروني. إن لم تجده فابحث عنه في البريد غير المرغوب فيه.',
       fields: html`${usernameField(state.username)}${codeField()}${newPinFields()}`,
     }),
+    newPhone: () => cardPage({
+      title: 'هذا الجهاز جديد', submit: 'letPhoneIn', submitLabel: 'دخول', links: backLink, fields: codeField(),
+      text: 'اكتب الرمز الذي وصل إلى بريدك الإلكتروني. إن لم تجده فابحث عنه في البريد غير المرغوب فيه، أو وافق على هذا الجهاز من «الموافقات» على جهازك الآخر ثم ادخل من جديد.',
+    }),
   };
 
-  async function enter(username, pin) {
-    const answer = await app.connection.logIn(username, pin);
+  // answer: what the connection said to a login
+  async function openAfter(answer) {
     if (answer !== 'ok') {
       throw new ActionError(LOGIN_ANSWERS[answer]);
     }
     await open();
   }
 
+  async function enter(username, pin) {
+    const answer = await app.connection.logIn(username, pin);
+    if (answer === 'code_sent') {
+      Object.assign(state, { username, pin });
+      moveTo('newPhone');
+      return;
+    }
+    await openAfter(answer);
+  }
+
   async function open() {
-    Object.assign(state, { step: 'login', username: '', message: '' });
+    Object.assign(state, { step: 'login', username: '', pin: '', message: '' });
     await app.open();
   }
 
@@ -148,7 +167,10 @@ export function loginPage(app) {
     actions: {
       forgot: () => moveTo('forgot'),
       install: () => installApp(),
-      back: () => moveTo('login'),
+      back: () => {
+        state.pin = '';
+        moveTo('login');
+      },
       useFinger: async () => {
         if (await enterWithFinger(app)) {
           await open();
@@ -162,6 +184,7 @@ export function loginPage(app) {
         }
         await enter(state.username, pin);
       },
+      letPhoneIn: async (form) => openAfter(await app.connection.letPhoneIn(state.username, state.pin, readCode(form))),
       askNewPin: (form) => askNewPin(app, state, readUsername(form), moveTo),
       haveCode: () => moveTo('code'),
       recover: async (form) => {
@@ -228,7 +251,7 @@ async function explainFinger() {
 // ──────────────────────────────────────────────────────────────────────
 const RECOVERY_ANSWERS = {
   wrong:  WRONG_CODE,
-  locked: 'محاولات خاطئة كثيرة. انتظر ساعة ثم حاول مرة أخرى.',
+  locked: TOO_MANY_CODES,
 };
 
 // Sends the request; or, when the owner already answered the last one, shows his answer.

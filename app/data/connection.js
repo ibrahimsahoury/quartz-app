@@ -2,7 +2,7 @@
 //  📄 app/data/connection.js — the app's one door to the database: signing in, reading rows, running actions.
 //
 //  The screens never talk to Supabase themselves. They get a `connection` made here:
-//    connection.logIn(username, pin) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
+//    connection.logIn(username, pin) · letPhoneIn(username, pin, code) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
@@ -126,8 +126,9 @@ async function askServer(supabase, name, body) {
 const askLoginServer = (supabase, body) => askServer(supabase, 'login', body);
 
 // who: { action: 'login', username, pin }, or { action: 'passkey_login', … } with what passkey.js signed
-// → 'ok', 'wrong', 'locked', 'stopped', 'program_stopped', 'device_waiting' or 'device_refused'; with a passkey also 'expired', or 'unknown'
-//   when nobody has this key any more
+// or { action: 'let_phone_in', username, pin, code }: the owner on a new phone, with the code from his email
+// → 'ok', 'wrong', 'locked', 'stopped', 'program_stopped', 'device_waiting', 'device_refused' or 'code_sent': let_phone_in is next, which may
+//   answer 'wrong_code' or 'code_locked'; with a passkey also 'expired', or 'unknown' when nobody has this key any more
 async function logIn(supabase, session, storage, deviceLabel, who) {
   const answer = await askLoginServer(supabase, { ...who, device_token: deviceToken(storage), device_label: deviceLabel });
   if (answer.result === 'ok') {
@@ -383,6 +384,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
 
   return {
     logIn:        (username, pin) => logIn(supabase, session, storage, deviceLabel, { action: 'login', username, pin }),
+    letPhoneIn:   (username, pin, code) => logIn(supabase, session, storage, deviceLabel, { action: 'let_phone_in', username, pin, code }),
     logOut:       () => logOut(supabase, session, storage),
     numberToSign: () => askLoginServer(supabase, { action: 'passkey_challenge' }).then(({ challenge }) => challenge),
     logInWithPasskey: (signed) => logIn(supabase, session, storage, deviceLabel, { action: 'passkey_login', ...signed }),

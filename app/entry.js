@@ -8,8 +8,7 @@
 //    3. START
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './data/connection.js';
-import { isStillHeld, keepLook, keptLook, lookFile, OWNERS_OWN } from './data/look.js';
-import { OWNER_LOOK } from './data/look-names.js';
+import { keepLook, keptLook, lookFile, mayShow } from './data/look.js';
 import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
 import { connectThisPhone } from './data/this-phone.js';
 import { loginPage, setupPage, stoppedPage } from './screens/login.js';
@@ -98,17 +97,14 @@ const openingPage = {
 // The look of this page; null on the page of the link
 const lookOfPage = document.documentElement.dataset.look ?? null;
 
-// → { look, heldUntil }, or null: without internet nobody can tell
+// → a look as app/data/look.js keeps it, or null: without internet nobody can tell.
+// ! The page's own address decides nothing in a browser: whoever is sent the owner's address gets a look by chance too.
 async function findLook() {
-  if (isInstalled()) {
-    // an icon keeps its own. ! One that opens the page of the link on a phone that keeps none is from before the looks: the owner's
-    return { look: lookOfPage ?? keptLook()?.look ?? OWNER_LOOK, heldUntil: null };
-  }
-  if (lookOfPage === OWNER_LOOK) {
-    return OWNERS_OWN;   // his own address
-  }
   const kept = keptLook();
-  if (kept !== null && isStillHeld(kept)) {
+  if (isInstalled() && lookOfPage !== null) {
+    return { look: lookOfPage, heldUntil: null, isHis: kept?.isHis };   // an icon keeps the look that it was made with
+  }
+  if (kept !== null && mayShow(kept)) {
     return kept;
   }
   try {
@@ -127,11 +123,15 @@ const lookPage = {
     const found = await findLook();
     if (found !== null) {
       await keepLook(found);
-      if (found.look !== lookOfPage) {
-        location.replace(`${lookFile(found.look)}${location.hash}`);
-        await new Promise(() => {});   // nothing more to draw here
-      }
-      showBrand(found.look);
+    }
+    const look = found?.look ?? null;
+    if (look !== lookOfPage) {
+      const rightPage = look === null ? HOME : lookFile(look);   // the page of the link has no name, so nothing wrong is installed from it
+      location.replace(`${rightPage}${location.hash}`);
+      await new Promise(() => {});   // nothing more to draw here
+    }
+    if (look !== null) {
+      showBrand(look);
     }
     isLookSettled = true;
     app.pages.refresh();
