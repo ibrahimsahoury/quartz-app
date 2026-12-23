@@ -119,7 +119,13 @@ const openingPage = {
 // The look of this page; null on the page of the link
 const lookOfPage = document.documentElement.dataset.look ?? null;
 
-// → a look as app/data/look.js keeps it, or null: without internet nobody can tell.
+// Google and others open the page by themselves, and run it: a look for each of their visits would use up the fifteen in a few days.
+// They say so: no browser of a person has these words in its name. e.g. «… (compatible; Google-Read-Aloud; +https://support.google.com/…)».
+// externalhit: whoever draws the picture of a link in a message
+const ROBOT_WORDS = ['compatible;', 'http', 'externalhit'];
+const isRobot = () => ROBOT_WORDS.some((word) => navigator.userAgent.includes(word));
+
+// → a look as app/data/look.js keeps it, or null: for a robot, and without internet, when nobody can tell.
 // ! The page's own address decides nothing in a browser: whoever is sent the owner's address gets a look by chance too.
 async function findLook() {
   const kept = keptLook();
@@ -129,6 +135,9 @@ async function findLook() {
   }
   if (kept !== null && mayShow(kept)) {
     return kept;
+  }
+  if (isRobot()) {
+    return null;
   }
   try {
     return await app.connection.offerLook();
