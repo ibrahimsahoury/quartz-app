@@ -108,8 +108,9 @@ button.card .cbody{width:100%}
 /* a photo that could not be read leaves its place, with its words */
 .qthumb.lg{min-height:120px}
 
-/* a statement fits a phone: «لنا عنده 1,000» may take two lines */
-.rc-ledt td:last-child{white-space:normal}
+/* a statement fits a phone: «لنا عنده 1,000» and «سند صرف PV-0001» may take two lines */
+.rc-ledt td:last-child,.rc-ledt .rc-pvb{white-space:normal}
+@media (max-width:420px){.rc-ledt td:nth-child(2){min-width:0}}
 
 /* a customer's account: space between its boxes */
 .ac-page{display:flex;flex-direction:column;gap:14px}
@@ -129,6 +130,13 @@ button.card .cbody{width:100%}
 /* the reports: a number to look at first */
 .rp-strong{font-weight:700}
 .pr-rep>.search{flex:0 0 auto}
+/* a report of many columns fits a narrow phone: the columns closer together, and on the narrowest the letters smaller. The warehouse's is
+   wider than any phone and moves sideways. */
+@media (max-width:400px){
+  .rp-many:not(.wr-tbl) :is(th,td){padding-inline:2px}
+  .rp-many:not(.wr-tbl) .sr-name{min-width:72px}
+}
+@media (max-width:380px){.rp-many:not(.wr-tbl),.rp-many:not(.wr-tbl) :is(th,.mono){font-size:11.5px}}
 
 /* the calendar's icon stays inside its own box in every window */
 input[type="date"]{position:relative}
