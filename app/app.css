@@ -1,0 +1,139 @@
+/* ══════════════════════════════════════════════════════════════════════
+   📄 app/app.css — the few looks that belong to the real app only. The rest is the prototype's (../css).
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* a hidden field stays hidden whatever its display is */
+[hidden]{display:none!important}
+
+/* a button whose work is not finished: a second tap does nothing (ui/windows.js) */
+[data-act][aria-busy=true]{opacity:.6;cursor:progress}
+
+/* a window that opened without a box to type in holds the keyboard, and shows nothing of it */
+.sheet:focus{outline:none}
+
+/* a number or a date is not cut at its hyphen: it goes down whole. One that is alone in a table's cell may, to leave room for the other
+   columns; one between words (.whole, ui/html.js) never */
+bdi[dir=ltr]:not(td *),.whole{white-space:nowrap}
+bdi[dir=ltr].moment{white-space:normal}
+
+/* a line under a window's title */
+.shd .sub{margin:4px 0 0;color:var(--muted);font-size:.92rem}
+
+/* pages that the prototype has under another address: they look as they do there */
+.wrap:is([data-route="new-order"],[data-route="edit-order"],[data-route="edit-invoice"],[data-route="load-order"]){max-width:760px}
+.wrap:is([data-route="staff"],[data-route="approvals"],[data-route="deleted"])>:not(.crumbbar):not(.head){width:100%;max-width:860px;margin-inline:auto}
+.wrap:is([data-route^="raw"],[data-route^="iron"],[data-route="edit-production"]) .head{justify-content:center;text-align:center}
+.wrap:is([data-route^="raw"],[data-route^="iron"],[data-route="edit-production"]) .head .ht{flex:1;text-align:center}
+.wrap[data-route="deliver"] .fi{width:18px;height:18px;flex:none}
+.wrap[data-route="deliver"] .dl-sigph .fi{width:21px;height:21px}
+.wrap[data-route="approvals"] .nt-gh{justify-content:center}
+.wrap[data-route="approvals"] .nt-item{border-radius:16px;padding:14px 16px;align-items:center;text-align:center}
+
+/* the line of a closed year, over the pages */
+.yr-banner[hidden]{display:none}
+.yr-viewing #settings-button{visibility:hidden}
+
+/* cards that are buttons here: the look of the prototype's cards */
+button.card{font:inherit;color:inherit;width:100%;cursor:pointer}
+button.card .cbody{width:100%}
+
+.dl-who{text-align:center;font-size:1rem}
+
+/* the last row of the items' window stays at the bottom: the cards must not be seen under it */
+.nv-foot{box-shadow:0 24px 0 var(--surface)}
+
+/* a table's heading is not cut in the middle of a word, and a permission's name has the room for its longest word on a small phone */
+.qtbl th{overflow-wrap:break-word}
+@media (max-width:380px){.sheet.dform .pm .pm-ck{padding-inline:20px}}
+
+/* two buttons under a window share its width equally, as drawn: without this the padding of the first makes it wider */
+.sheet .sacts:not(:has(>:nth-child(3)))>*{flex-basis:calc(50% - 6px)}
+
+/* a window whose own button closes it has no bar of buttons */
+.nv-sheet .sacts:not(:has(*)){display:none}
+
+/* the rows of a window that are drawn again by themselves stand as if nothing held them */
+.sbody>[data-names]:not([class]){display:contents}
+
+/* in a window the search box is one line high, not a share of the height */
+.dform .sbody>.search{flex:0 0 auto}
+
+/* «الكمية × السعر = المجموع» stays on one line in a narrow card */
+.nv-eqc{white-space:nowrap}
+.nv-card .nv-eq{gap:3px}
+.nv-card:not(.open) .nv-eqc small{font-size:.62rem}
+.nv-card:not(.open) .nv-eqc b{font-size:.86rem}
+
+/* the photos of a return, and what is chosen in a list */
+.rt-pview{padding:0;border:0;background:none;cursor:zoom-in}
+.rt-pview img{display:block;width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.rt-pickb.on{border-color:var(--accent);background:var(--accent-soft)}
+.rt-manual .rt-lines,.rt-free .rt-lines{margin-top:12px}
+/* what is left on the invoice, above the two boxes: they stay in their place when it appears */
+.rt-lrow [data-left]{flex-basis:100%}
+.rt-lrow [data-left]:empty{display:none}
+
+/* a word is never broken in its middle: a table that needs more room is moved sideways */
+.rt-tbl th{white-space:nowrap}
+.rt-tbl td{overflow-wrap:break-word}
+
+/* a table inside a question */
+.confirm .ctext .qtbl-wrap{margin-top:8px}
+
+/* the results of a statement, under its box */
+.sl-results{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* thin words that are pressed: a finger may miss them by a little */
+.crumbs button,.linkb,.wr-name{position:relative}
+.crumbs button::after,.linkb::after,.wr-name::after{content:"";position:absolute;inset:-10px -4px}
+
+/* an iPhone enlarges the page under a box whose letters are smaller than this; the hint keeps its own size */
+@media (max-width:700px){
+  #view .stk-tools .search input,.cpick input:not([type=color]),.it-ic input,.it-ic input:placeholder-shown{font-size:16px}
+  #view .stk-tools .search input::placeholder,.cpick input:not([type=color])::placeholder{font-size:13px}
+  .it-ic input::placeholder{font-size:.74rem}
+}
+
+/* a photo that could not be read leaves its place, with its words */
+.qthumb.lg{min-height:120px}
+
+/* a statement fits a phone: «لنا عنده 1,000» may take two lines */
+.rc-ledt td:last-child{white-space:normal}
+
+/* a customer's account: space between its boxes */
+.ac-page{display:flex;flex-direction:column;gap:14px}
+
+/* the cheques of a payment, in both looks */
+.rc-chqs{display:flex;flex-direction:column;gap:8px}
+.rc-chqp{display:contents}
+.ac-chqp .qthumb{width:56px;height:40px;border-radius:6px}
+
+/* The statements: a title of a column is never cut in the middle */
+.qtbl-wrap:has(>.iv-tbl){border:0;border-radius:0}
+.iv-tbl th{white-space:nowrap;padding-inline:5px}
+.iv-tbl td small{display:block}
+.iv-ph{flex-wrap:wrap}
+.iv-ph>b{white-space:nowrap}
+
+/* the reports: a number to look at first */
+.rp-strong{font-weight:700}
+.pr-rep>.search{flex:0 0 auto}
+
+/* the calendar's icon stays inside its own box in every window */
+input[type="date"]{position:relative}
+/* the day written over the box is the only one seen, also while he types it on a computer */
+.qdate>input::-webkit-datetime-edit-day-field:focus,
+.qdate>input::-webkit-datetime-edit-month-field:focus,
+.qdate>input::-webkit-datetime-edit-year-field:focus{background:none;color:transparent}
+
+/* production: «مجموع الوزن (كغ)» stays inside its box on a narrow phone */
+.pr-cell small{font-size:min(12px,2.7vw);white-space:nowrap}
+
+/* the plus and its words on one line */
+.ir-addset .muted{display:inline-flex;align-items:center;gap:8px}
+
+/* the locked screen covers everything: nothing of the page shows around its card */
+.locked-screen{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;overflow:auto;background:var(--bg);color:var(--fg);
+  padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+
+/* ═════════════════════════════ END OF FILE ════════════════════════════ */

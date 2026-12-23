@@ -1,0 +1,353 @@
+/* ══════════════════════════════════════════════════════════════════
+   📄 css/look-pages.css
+   QUARTZ — the working pages as drawn in design number 8 (design/new-look/final/screens on the branch
+   new-look-options): one section per drawing. Looks only: no permission or behaviour lives here.
+
+   المحتويات · CONTENTS
+     1. تسجيل الدخول · LOGIN
+     2. طلب المبيعات وإضافة صنف · NEW ORDER
+     3. التحميل · LOADING
+     4. التسليم والمرتجع · DELIVERY AND RETURNS
+     5. كشف الفواتير · INVOICES
+     6. حساب العميل والقبض · CUSTOMER ACCOUNT
+     7. الإنتاج · PRODUCTION
+     8. الأصناف · ITEMS
+     9. التقارير · REPORTS
+     10. الإعدادات والصلاحيات · SETTINGS
+     11. الإشعارات · NOTIFICATIONS
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ──────────────────────────────────────────────────────────────────
+   1. تسجيل الدخول · LOGIN
+   ────────────────────────────────────────────────────────────────── */
+.au-wrap{padding:16px 0 24px}
+.au-card{width:min(460px,100%);gap:12px;padding:16px;border-color:var(--edge-line);border-radius:19px;box-shadow:var(--raise)}
+.au-card h1{text-align:center;font-size:24px;line-height:38px}
+.au-card .btn.big{font-weight:700}
+.au-card>.linkb{font-size:14px}
+.au-brand{gap:9px}
+.au-brand img{width:58px;height:58px}
+.au-brand b{font:900 19px/30px var(--f-num);letter-spacing:2px;color:var(--fg)}
+.au-notify label:has(input:checked){background:var(--warm);border-color:var(--accent-ink);color:var(--accent-ink)}
+
+/* ──────────────────────────────────────────────────────────────────
+   2. طلب المبيعات وإضافة صنف · NEW ORDER
+   ────────────────────────────────────────────────────────────────── */
+.sl-form{gap:16px}
+.sl-field{gap:5px}
+.btn.sl-add{margin:0;border-style:solid}
+#view .sl-form textarea{min-height:112px}
+.sl-form .sl-ro{color:#704a3e}
+.sl-save{font-size:14px}
+.vc-mic{border-color:var(--edge-line);gap:9px}
+.nv-sheet .nv-voice,.nv-shead{margin-bottom:16px}
+.nv-shead{gap:9px}
+.nv-sfam{font-size:14px}
+.nv-fgrid,.nv-mgrid{gap:16px 12px}
+.nv-card{padding:16px 10px}
+.nv-sp,.nv-sp small{font-size:14px;color:inherit}
+.nv-sp b{font:700 21px/27px var(--f-num)}
+.nv-card .cname:not(:last-child){margin-bottom:12px}
+.nv-card.open{gap:12px;padding:16px 14px;border:1px solid var(--accent-ink);box-shadow:0 0 0 3px var(--accent-soft)}
+.nv-card.open>.cbody{gap:14px}
+.nv-card.open .cname{flex:1;margin:0!important;font-size:14px;text-align:start}
+.nv-card.open .cline{width:auto;flex:1;margin:0}
+.nv-card.open .nv-sp{display:flex;justify-content:space-between}
+.nv-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;border-top-color:var(--edge-line)}
+#modal-root .nv-step input:focus{outline:0}
+.nv-step button{width:33px;height:36px;font-size:16px;font-weight:700;color:var(--fg)}
+#modal-root .nv-price input{width:100%;height:48px;text-align:right}
+.nv-live{grid-column:1/-1;border:0;padding:0}
+.nv-live .nv-eq{align-items:center;gap:5px}
+.nv-live .nv-eq i{padding:0}
+.nv-live .nv-eqc{flex-direction:row;gap:5px}
+.nv-live .nv-eqc :is(small,b){font-size:14px;color:var(--fg)}
+.nv-live .nv-eqc.tot b{margin-inline-start:5px;font:700 21px/27px var(--f-num);color:var(--ok)}
+.nv-eacts{grid-column:1/-1;gap:12px}
+.nv-eacts .btn{flex:1}
+.nv-foot{border-top:0}
+.nv-foot .nv-n{font-size:14px;color:var(--fg)}
+
+/* ──────────────────────────────────────────────────────────────────
+   3. التحميل · LOADING
+   ────────────────────────────────────────────────────────────────── */
+.wrap[data-route="loading"] .head .hacts{justify-content:center}
+.pill.sl-count{min-width:28px;padding:4px 10px;font-size:12px;text-align:center}
+.ld-areas{gap:16px}
+.ld-area{gap:16px}
+.ld-areah{gap:9px;font-size:14px;line-height:28px;border:0;padding:0}
+.ld-areah .fi{width:21px;height:21px}
+.ld-areah .pill{min-width:28px;padding:4px 10px;font-size:12px;text-align:center;background:var(--accent-soft);color:var(--accent-ink)}
+.ld-card{gap:12px;padding:16px;border-color:var(--edge-line)}
+.ld-cname{font-size:16px;line-height:26px}
+.ld-num{font-size:12px}
+:is(.ld-card .sl-when,.ld-by){font-size:14px;line-height:23px;color:var(--fg)}
+.ld-card .ld-notes,.ld-card .ld-notes.empty,.ld-notes{padding:10px;border:0;border-radius:10px;box-shadow:none;background:var(--surface-2);color:var(--fg);font-size:14px;line-height:23px}
+.ld-card .ld-notes small{font-size:14px}
+.ld-cfoot{border-top:0;margin:0;padding:0}
+.ld-n{font-size:14px;color:var(--fg)}
+.ld-cfoot .btn.ld-go{min-height:48px;padding:10px 14px;border-radius:13px;font-size:14px}
+/* one order while it is loaded */
+.ld-hcard{padding:4px 16px 16px;border-color:var(--edge-line)}
+.ld-hrow{padding:13px 0;font-size:14px;line-height:23px;border-bottom-color:var(--edge-line)}
+.ld-hnum{color:var(--fg)}
+.ld-hcard .ld-notes,.ld-takerwrap{margin-top:12px}
+.ld-taker-need{min-height:48px;gap:9px;border:1px solid var(--accent-ink);border-radius:13px;background:var(--warm);font-size:14px;font-weight:700}
+.sl-progress{justify-content:space-between;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.sl-progress b,.sl-progress span{font-size:14px}
+.sl-pbar{flex:0 1 140px;height:8px;border:1px solid #b9aaa2;background:#ece6e1}
+.sl-ltitle{text-align:center;font-size:16px;line-height:26px}
+.ld-lc{padding:16px;border-color:var(--edge-line);border-radius:19px;gap:12px}
+.ld-lname{min-height:36px;font-size:14px;gap:5px}
+.ld-lname .ld-lcol{color:inherit}
+.ld-x{top:16px;left:16px;height:36px;min-width:42px;min-height:36px;padding:6px 12px;border-radius:10px;font-size:12px}
+.ld-lrow{gap:12px}
+.ld-lrow .sl-loadbtn{flex:1 1 0;min-width:0;color:var(--fg);border-color:var(--edge-line)}
+.ld-qbox{flex:1 1 0;min-width:0;border:1px solid var(--accent-ink);border-radius:13px;box-shadow:0 0 0 3px var(--accent-soft);font-size:14px}
+.sl-lacts{gap:16px}
+/* the drawing's buttons here carry words only */
+:is(.ld-go,.sl-loadbtn,.sl-confirm,.dl-finish,.ld-hcard .ld-notes,.sl-rtools .row .btn,.ac-head .btn) >.fi{display:none}
+
+/* ──────────────────────────────────────────────────────────────────
+   4. التسليم والمرتجع · DELIVERY AND RETURNS
+   ────────────────────────────────────────────────────────────────── */
+.dl-progress{font-size:14px;line-height:23px;color:var(--fg)}
+.dl-line{padding:16px;gap:12px;border-color:var(--edge-line);border-radius:19px}
+.dl-iname .muted.small{font-size:14px;color:var(--fg)}
+.dl-inrow{gap:12px}
+.dl-inrow label{gap:5px;font-size:13px;color:var(--fg)}
+.dl-lacts{gap:12px}
+.dl-sigbox{gap:12px;padding:16px;border:1px solid var(--edge-line);border-radius:19px}
+.dl-siglbl{text-align:center;font-size:16px;line-height:26px;color:var(--fg)}
+.dl-sigph{height:94px;gap:9px;font-size:14px;font-weight:700;color:var(--fg)}
+.wrap[data-route="delivery"] .dl-sigph .fi{width:21px;height:21px}
+.dl-finish{min-height:48px;font-size:14px}
+.rt-tabs{margin:0}
+.rt-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.rt-tools .btn .ic{width:21px;height:21px}
+.rt-card .pill{margin-inline-end:5px}
+.rt-tools .btn{min-height:48px;padding:10px 6px;border-radius:13px;font-size:14px}
+.rt-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
+.rt-card{gap:12px;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.rt-card .gold{font-size:14px;color:var(--fg)}
+.rt-card .rt-ctop .muted.small{font-size:12px}
+.rt-card .rt-cust{text-align:center;font-size:16px;line-height:26px}
+.rt-card :is(.muted.small,.small.muted,.rt-rl){font-size:14px;line-height:23px;color:var(--fg)}
+.rt-card .rt-rlines{margin:0;padding-top:12px;border-top:1px solid var(--edge-line)}
+.rt-card .rt-cacts{margin:0}
+.rt-card .rt-cacts .btn{min-height:48px;padding:10px 14px;border-radius:13px;font-size:14px}
+
+/* ──────────────────────────────────────────────────────────────────
+   5. كشف الفواتير · INVOICES
+   ────────────────────────────────────────────────────────────────── */
+.sl-rtools{gap:16px;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.sl-rtools label{gap:5px}
+.iv-search{margin:0;display:flex}
+@media (min-width:1000px){.wrap[data-route="invoices-sheet"]{max-width:1170px}}
+/* the magnifying glass, on the left as in every search box */
+#view .iv-search input{padding-left:46px;background:var(--surface) left 14px center/21px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'/%3E%3C/svg%3E")}
+.sl-frow{gap:5px}
+.sl-dates{gap:16px 16px}
+@media (max-width:600px){.fgrid.two.sl-dates{grid-template-columns:minmax(0,1fr)}}
+.countline{font-size:14px;color:var(--fg)}
+.sl-day{gap:16px}
+.sl-rgrid{gap:16px}
+.iv-card{gap:12px;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.iv-top{gap:12px}
+.iv-cust{font-size:16px;line-height:26px}
+.iv-cols{padding-top:12px;border-top-color:var(--edge-line)}
+.iv-col{gap:0}
+.iv-kv,.iv-kv span{font-size:14px;line-height:23px}
+.iv-ctots{gap:12px;padding-top:12px;border-top-color:var(--edge-line)}
+.iv-card .iv-tot,.iv-card .iv-tot.big{padding:10px;border:0;border-radius:10px;background:var(--surface-2);font-size:14px}
+.iv-card .iv-tot b{font:700 18px/23px var(--f-num)}
+
+/* ──────────────────────────────────────────────────────────────────
+   6. حساب العميل والقبض · CUSTOMER ACCOUNT
+   ────────────────────────────────────────────────────────────────── */
+.wrap:is([data-route="customer-accounts"],[data-route="customer-account"]) .head .hacts{justify-content:flex-start}
+.wrap:is([data-route="customer-accounts"],[data-route="customer-account"]) .head .hacts :is(.fi,.ic),.ac-big .fi{display:none}
+.ac-boxes{gap:12px}
+@media (min-width:700px){.ac-boxes{max-width:none}}
+.ac-big{min-height:95px;gap:12px;border-radius:19px}
+.ac-big b,.ac-big span{font-size:14px;line-height:23px;color:inherit}
+.ac-big b{font-size:16px}
+.ac-big.bad{border-color:#ea9b98;background:#ffe2df}
+.ac-big.ok{border-color:#97cbb0;background:#e1f4e9}
+.ac-moves{gap:9px}
+.btn.ac-advbtn{border-color:#97cbb0;background:#e1f4e9}
+.ac-panel{padding:16px;gap:12px;border-color:var(--edge-line);border-radius:19px}
+.ac-st{text-align:center;font-size:16px;line-height:26px}
+.ac-baltop{padding:10px;border-radius:10px;font-size:14px;line-height:23px}
+.ac-limit{gap:12px;padding:0;background:none}
+.ac-lbar{display:none}                 /* the bar said the same as the three lines, and is not drawn */
+.ac-lrow{padding:10px;border-radius:10px;background:var(--surface-2)}
+.ac-lrow span{font-size:14px;color:inherit}
+.ac-lrow b{font:700 18px/23px var(--f-num)}
+.ac-lrow:has(b.bad) span{color:var(--bad)}
+.ac-lrow:has(b.ok) span{color:var(--ok)}
+.ac-adv{padding:12px;gap:0;border-color:var(--edge-line);border-radius:10px;background:var(--surface-2);line-height:23px}
+.ac-advt{flex-direction:column;align-items:flex-start;gap:0}
+.ac-adv .small{font-size:14px}
+.ac-adv .small.ok{margin-top:12px}
+/* taking a payment: every line the same height, the number in Arial on the left */
+.ac-pline{min-height:43px;padding:10px;border-radius:10px}
+.ac-pline span{font-size:14px;color:inherit}
+.ac-pline b{font:700 18px/23px var(--f-num)}
+.ac-pline.ok{background:#e1f4e9}
+.ac-pline.acc,.ac-pline.warn{background:var(--surface-2);color:var(--accent-ink)}
+.ac-pline.warn b{color:inherit}
+.ac-hr{margin:0;border-top-color:var(--edge-line)}
+.ac-cashl{gap:5px}
+.ac-cashl .lbl-t{text-align:start}
+/* two buttons of their own width, one at each end */
+.sheet:has(:is(.ac-cashl,.nt-group)) .sacts{justify-content:space-between}
+.sheet:has(:is(.ac-cashl,.nt-group)) .sacts :is(.btn,.end){flex:none;min-width:0}
+.ac-pick:empty,#acChqs+div:empty{display:none}
+.ac-addchq{color:var(--fg)}
+#acCalc{gap:16px}
+
+/* ──────────────────────────────────────────────────────────────────
+   7. الإنتاج · PRODUCTION
+   ────────────────────────────────────────────────────────────────── */
+.pr-vdates{gap:12px;align-items:start}
+.wrap[data-route="production-sheet"] .pr-one{margin-top:0}
+.pr-vdates>div,.pr-vdates.big>div{gap:0;padding:12px;border-color:var(--edge-line);border-radius:13px;background:none;line-height:23px}
+.pr-vdates :is(small,b),.pr-vdates.big .pr-dd b,.pr-dd small{font-size:14px!important;line-height:23px;color:var(--fg)}
+.pr-one>.sl-field:has(.sl-ilist)>.sl-lbl{text-align:center;font-size:16px;line-height:26px;margin-bottom:11px}
+.sl-ilist{gap:16px}
+.pr-lcard{gap:12px;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.pr-lcard .sl-iname :is(b,span),.pr-lcard .sl-iname{font-size:16px;color:var(--fg)}
+.pr-lcard .sl-irow{padding:0;margin:0}
+.pr-eq{padding:0;margin:0}
+.pr-lcard .sl-iname{gap:0 5px}
+.pr-eq i{display:none}
+.pr-eq{gap:8px}
+.pr-cell{gap:9px;padding:6px 6px 8px;border:0;border-radius:10px;background:var(--surface-2)}
+.pr-cell small{position:static;padding:0;background:none!important;font-size:12px;line-height:20px;color:var(--fg)}
+.pr-cell b{font:700 18px/23px var(--f-num)}
+.pr-cell.tot small{color:var(--ok)}
+.pr-sum{gap:5px;padding:16px;border-color:var(--edge-line);border-radius:19px}
+.pr-sum :is(span,b){font-size:16px;line-height:26px;color:var(--fg)}
+.pr-codeck{flex-direction:row;font-size:14px}
+.pr-codeck input{order:-1}
+.pr-acts2{gap:12px}
+
+/* ──────────────────────────────────────────────────────────────────
+   8. الأصناف · ITEMS
+   ────────────────────────────────────────────────────────────────── */
+.wrap[data-route="items"] .head .hacts{justify-content:flex-start}
+.it-toolbar{gap:16px}
+.it-toolbar .trow{gap:16px}
+.it-toolbar .trow .seg{flex:1 1 100%;justify-content:center;gap:9px}
+.it-toolbar .seg button{min-height:39px;padding:8px 13px;border-radius:22px;font-size:13px;line-height:21px}
+.it-toolbar .seg button.on{background:var(--warm);border-color:var(--accent-ink);color:var(--accent-ink)}
+.it-groups,.it-grp,.it-sub{gap:16px}
+.it-sh{justify-content:center;font-size:16px;line-height:26px}
+.grid:has(>.it-card){gap:16px 12px}
+.it-card .cvis{margin-bottom:14px}
+.it-card .cname:not(:last-child){margin-bottom:6px}
+.it-nums{gap:12px}
+.it-nb{gap:0;padding:4px;border-radius:10px}
+.it-nb small{font-size:12px;line-height:20px}
+.it-nb .mono{font-size:12px;line-height:18px}
+.it-card .it-cols{gap:0 4px}
+.it-card .it-figs{flex-direction:column;align-items:center}
+.it-card .it-col .sw{display:none}
+.it-card .it-col+.it-col::before{content:"·";margin-inline-end:4px}
+.it-tags .pill{padding:0;background:none}
+.it-card .cacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.it-card .cacts .btn{max-width:none}
+.it-card .cacts .btn:last-child:nth-child(odd){grid-column:1/-1}
+/* the item's form */
+.sheet.dform .lbl.it-photo-wrap>.lbl-t{justify-content:center;font-size:14px}
+.fgrid.two.it-codes{gap:16px 12px}
+@media (max-width:600px){.fgrid.two.it-codes,.fgrid.it-vgrid{grid-template-columns:minmax(0,1fr)}}
+/* the unit stands right after the number, inside one box: the row is the box and the input is as wide as its text */
+.it-vgrid .inrow{gap:6px;min-height:48px;padding:0 14px;border:1px solid var(--edge-line);border-radius:13px;background:var(--surface);cursor:text}
+.it-vgrid .inrow:focus-within{outline:3px solid var(--accent-soft);border-color:var(--accent-ink)}
+#modal-root#modal-root .it-vgrid .inrow input{field-sizing:content;flex:0 1 auto;width:auto;min-width:12px;min-height:46px;padding:0;border:0;outline:0;background:none}
+.it-vgrid .inrow input:placeholder-shown+.unit{display:none}
+.it-vgrid .inrow .unit{font-family:var(--f-field);font-size:16px;font-weight:500}
+.it-asm{min-height:48px;padding:0 12px;border-color:var(--edge-line);border-radius:13px}
+.it-asm.on{background:var(--warm);border-color:var(--accent-ink);color:var(--accent-ink)}
+.it-asm b{font-size:14px}
+.it-asm.on b{color:var(--accent-ink)}
+#modal-root#modal-root .it-asm.on input[type=checkbox]{border:0;background:center/21px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239b371c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E")}
+.it-photo-wrap{gap:12px}
+.it-photo{justify-content:center;gap:14px;padding:10px 0}
+.it-photo .btn{min-height:48px;padding:10px 14px;border-radius:13px;font-size:14px}
+.it-colsec{border-top:0;padding-top:0}
+.it-sech>b{display:flex;align-items:center;gap:12px;width:100%;font-size:17px;color:var(--accent-ink)}
+.it-sech>b::before,.it-sech>b::after{content:"";flex:1;border-top:1px dashed var(--line-strong)}
+
+/* ──────────────────────────────────────────────────────────────────
+   9. التقارير · REPORTS
+   ────────────────────────────────────────────────────────────────── */
+.sr-rep,.pr-rep{gap:16px}
+.sr-rep :is(.sr-opts,.pr-acts2,.pr-dates,.pr-st),.sr-rep .sr-opts+.sr-opts,.wr-rep .sr-opts{margin:0!important}
+.sr-opts{gap:12px;max-width:none}
+.sr-rep .pr-st{font-size:14px;line-height:23px;color:var(--fg)}
+.sr-rep .chips{gap:9px}
+.fgrid.two.sr-dates{gap:12px}
+.fgrid.sr-dates label{gap:5px}
+.fgrid.sr-dates .lbl-t{align-self:stretch;text-align:start}
+#view .fgrid.sr-dates input{text-align:right}
+.btn.pr-pdfb{color:var(--bad)}
+.btn.pr-xlsb{color:var(--ok)}
+.pr-sums{gap:8px;margin:0}
+.pr-sums>div{gap:5px;padding:7px 4px 10px;border-color:var(--edge-line);border-radius:19px}
+.pr-sums b{font:700 16px/26px var(--f-num)}
+.pr-sums span{font-size:12px;line-height:20px;color:var(--fg)}
+.sr-card{gap:16px;margin-bottom:16px}
+.wr-search{margin:0}
+.sr-tbl .sr-ret .muted{color:var(--bad)}
+.sr-tbl .sr-exc .muted{color:var(--ok)}
+.wr-tbl th:not(.sr-name){white-space:normal;max-width:62px;overflow-wrap:normal}
+.wr-tbl .sr-name{min-width:104px}
+.wr-name{text-decoration:none!important}
+
+/* ──────────────────────────────────────────────────────────────────
+   10. الإعدادات والصلاحيات · SETTINGS
+   ────────────────────────────────────────────────────────────────── */
+.st-who,.st-who .muted{font-size:14px;color:var(--fg)}
+.wrap[data-route="prefs"] .tiles{gap:8px}
+.wrap[data-route="prefs"] .tile{min-height:139px;padding:14px 8px 10px;gap:12px}
+.wrap[data-route="prefs"] .tile .ibox{width:62px;height:62px}
+.wrap[data-route="prefs"] .tile .art{width:auto;height:auto;max-width:62px;max-height:62px}
+.wrap[data-route="prefs"] .tile :is(.t,.tsub,.cnt){font-size:12px;line-height:20px;color:var(--fg)}
+.wrap[data-route="prefs"] .tile .t+:is(.tsub,.cnt){margin-top:-12px;padding:0}
+.st-group{padding:16px;gap:12px;border-color:var(--edge-line);border-radius:19px}
+.st-group h2{font-size:16px;line-height:26px;color:var(--fg)}
+.st-btns{gap:12px}
+.st-btns .btn,.btn.st-out{min-height:48px;font-size:14px}
+/* the permissions: a row per tab with its arrow on the left */
+.pm{gap:16px}
+.pm-head{justify-content:flex-start;gap:9px}
+.pm-h{font-size:14px}
+.pm-tab{border-color:var(--edge-line);border-radius:13px}
+.pm-tab>summary{min-height:46px;padding:10px 14px;font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px}
+.pm-tn,.pm-cnt,.pm-cnt.on{font:inherit;color:var(--fg)}
+.pm-tab>summary::after{content:"";width:21px;height:21px;margin-inline-start:4px;transform:none;background:center/21px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E")}
+.pm-tab[open]>summary::after{transform:rotate(180deg)}
+.pp-acc{padding:16px;border:1px solid var(--edge-line);border-radius:19px;box-shadow:var(--raise)}
+.pp-acc legend{float:inline-start;width:100%;padding:0;margin-bottom:12px;text-align:center;font-size:16px;line-height:26px}
+.pp-acc legend+*{clear:both}
+
+/* ──────────────────────────────────────────────────────────────────
+   11. الإشعارات · NOTIFICATIONS
+   ────────────────────────────────────────────────────────────────── */
+.nt-group,.nt-list{gap:16px}
+.nt-group{margin-bottom:0}
+.nt-group+.nt-group{margin-top:16px}
+.nt-gn{margin-inline-start:-7px}
+.nt-item{gap:12px;padding:14px;border-color:var(--edge-line);border-radius:19px}
+.nt-item.unread{background:var(--warm);border-color:var(--accent-ink);color:var(--accent-ink)}
+.nt-item.unread :is(.nt-top,.nt-pair span,.nt-lines){color:inherit}
+.nt-top,.nt-text{font-size:14px;line-height:23px}
+.nt-lines{padding:10px;font-size:14px}
+.nt-dot{background:currentColor;width:7px;height:7px}
+.nt-acts{justify-content:flex-start}
+.nt-acts .btn:not(.primary,.danger){min-height:36px;padding:6px 12px;border-radius:10px;font-size:12px;line-height:20px}
+
+/* ════════════════════════════ END OF FILE ════════════════════════════ */

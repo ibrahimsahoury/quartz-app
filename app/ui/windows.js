@@ -1,0 +1,301 @@
+// ══════════════════════════════════════════════════════════════════════
+//  📄 app/ui/windows.js — everything that opens over a page: forms, questions, and the «تم حفظ» notice.
+//
+//  Owner's rules kept here: a window closes only by its buttons (a tap outside shakes it), closing a changed form asks
+//  first, every delete asks twice, and the notice stays until he presses «حسناً».
+// ══════════════════════════════════════════════════════════════════════
+//  CONTENTS
+//    1. A WINDOW
+//    2. FORMS
+//    3. QUESTIONS
+//    4. A PHOTO
+//    5. NOTICE
+// ══════════════════════════════════════════════════════════════════════
+import { tellFailure } from '../data/connection.js';
+import { html, wholeNumbers } from './html.js';
+import { buttonText, picture, togglePin } from './parts.js';
+
+// ──────────────────────────────────────────────────────────────────────
+//  1. A WINDOW
+// ──────────────────────────────────────────────────────────────────────
+const SHAKE_MS = 500;
+
+function shake(element) {
+  element.classList.add('nudge');
+  setTimeout(() => element.classList.remove('nudge'), SHAKE_MS);
+}
+
+// Only the window on top is worked with: what is under it takes neither a tap nor the keyboard.
+function holdWhatIsUnder(root) {
+  const windows = [...root.children];
+  for (const part of document.querySelectorAll('.app, .tabbar')) {
+    part.inert = windows.length > 0;
+  }
+  windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
+  document.body.classList.toggle('locked', windows.length > 0);
+}
+
+// Puts a window over the page. → its element and the function that closes it
+function openLayer(content, look = '') {
+  const focusedBefore = document.activeElement;
+  const layer = document.createElement('div');
+  layer.className = `ovl ${look}`;
+  layer.innerHTML = content.text;
+  layer.addEventListener('pointerdown', (event) => {
+    if (event.target === layer) {
+      shake(layer.firstElementChild);
+    }
+  });
+  const root = document.getElementById('modal-root');
+  root.append(layer);
+  holdWhatIsUnder(root);
+
+  // Another window may have opened over this one: then the keyboard stays there.
+  function close() {
+    const isOnTop = root.lastElementChild === layer;
+    layer.remove();
+    holdWhatIsUnder(root);
+    if (isOnTop && document.contains(focusedBefore)) {
+      focusedBefore.focus({ preventScroll: true });
+    }
+  }
+  return { layer, close };
+}
+
+export function closeAllWindows() {
+  const root = document.getElementById('modal-root');
+  root.replaceChildren();
+  holdWhatIsUnder(root);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  2. FORMS
+// ──────────────────────────────────────────────────────────────────────
+const LONGEST_WORK_MS = 30 * 1000;
+
+// Opens a form. fields: html`…`; onSave(form) saves; it may throw an ActionError, which is shown, or return false: both keep
+// the form open. actions: {name: (button, form, close) => …} for data-act buttons inside; an ActionError is shown too.
+// buttons: [{act, label, look, isDisabled}] more of them beside the saving one. size: 'sm', '', 'lg' or 'xl'. saveLabel '' = nothing to save, only a
+// choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes;
+// false keeps it open. → the <form>
+export function openForm({ title, headline = null, fields, onSave, actions = {}, buttons = [], size = '', classes = '',
+  saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges }) {
+  const { layer, close } = openLayer(html`
+    <div class="sheet dform ${size} ${classes}" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
+      <form novalidate autocomplete="off">
+        <div class="shd"><h3>${wholeNumbers(title)}</h3>${headline}</div>
+        <div class="sbody">${fields}<div class="err" data-error role="alert" hidden></div></div>
+        <div class="sacts">${saveLabel !== '' && html`<button type="submit" class="btn primary">${buttonText(saveLabel)}</button>`}
+          ${buttons.map(({ act, label, look = 'ghost', isDisabled = false }) => html`<button type="button" class="btn ${look}" data-act="${act}"
+            ${isDisabled && 'disabled'}>${label}</button>`)}
+          ${cancelLabel !== '' && html`<span class="end"><button type="button" class="btn ghost" data-act="close-form">${cancelLabel}</button></span>`}</div>
+      </form>
+    </div>`);
+  const form = layer.querySelector('form');
+  let isChanged = false;
+
+  form.addEventListener('input', (event) => {
+    if (event.target.type !== 'search') {   // looking for something changes nothing
+      isChanged = true;
+    }
+    showFormError(form, '');
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (saveLabel === '') {
+      return;
+    }
+    const isSaved = await submitForm(form, () => onSave(form));
+    if (isSaved) {
+      close();
+    }
+  });
+  form.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-act]');
+    if (button === null) {
+      return;
+    }
+    if (button.dataset.act === 'toggle-pin') {
+      togglePin(button);
+    } else if (button.dataset.act === 'close-form') {
+      if (saveLabel === '' || !isChanged || await askToClose()) {
+        close();
+      }
+    } else {
+      isChanged = true;
+      await runOnce(button, () => runInForm(form, () => actions[button.dataset.act](button, form, close)));
+    }
+  });
+
+  // on a phone the keyboard would cover the form before he read it, so there only the window itself is chosen
+  const hasMouse = window.matchMedia('(hover: hover)').matches;
+  const firstBox = hasMouse ? form.querySelector('input:not([readonly]):not([type="date"])') : null;
+  (firstBox ?? form.parentElement).focus();
+  return form;
+}
+
+export function showFormError(form, message) {
+  const box = form.querySelector('[data-error]');
+  box.innerHTML = wholeNumbers(message).text;
+  box.hidden = message === '';
+  if (message !== '') {
+    box.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+// Runs what a button does, once at a time: a second tap on it while it works does nothing.
+export async function runOnce(button, work) {
+  if (button.hasAttribute('aria-busy')) {
+    return;
+  }
+  button.setAttribute('aria-busy', 'true');
+  // ! an older phone never tells that he closed its photos without picking one: the button must not stay asleep
+  const wakeUp = setTimeout(() => button.removeAttribute('aria-busy'), LONGEST_WORK_MS);
+  try {
+    await work();
+  } finally {
+    clearTimeout(wakeUp);
+    button.removeAttribute('aria-busy');
+  }
+}
+
+// What a button inside a form does; a refusal is shown inside the form.
+async function runInForm(form, work) {
+  showFormError(form, '');
+  try {
+    await work();
+  } catch (error) {
+    tellFailure(error, (text) => showFormError(form, text));
+  }
+}
+
+// Runs what a form does, once at a time; a refusal is shown inside the form. → did it work? (`false` from work() = not yet)
+export async function submitForm(form, work) {
+  if (form.dataset.isBusy === 'yes') {
+    return false;
+  }
+  form.dataset.isBusy = 'yes';
+  const submitButton = form.querySelector('[type=submit]');
+  submitButton.disabled = true;
+  showFormError(form, '');
+  try {
+    return await work() !== false;
+  } catch (error) {
+    tellFailure(error, (text) => showFormError(form, text));
+    return false;
+  } finally {
+    delete form.dataset.isBusy;
+    submitButton.disabled = false;
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  3. QUESTIONS
+// ──────────────────────────────────────────────────────────────────────
+// image: a picture of the look, or '' for the letter «i». text: words, whose line breaks stay, or html`…`.
+// buttons: [{answer, label, look}]; readyIndex: the one a keyboard presses at once. → the answer of the button he pressed
+function ask({ title, text = '', image = '', isDanger = false, buttons, readyIndex = 0 }) {
+  return new Promise((resolve) => {
+    const { layer, close } = openLayer(html`
+      <div class="sheet sm confirm ${isDanger && 'danger'}" role="alertdialog" aria-modal="true" aria-label="${title}">
+        <div class="sbody"><div class="cic" aria-hidden="true">${image === '' ? 'i' : picture(image)}</div><h3>${wholeNumbers(title)}</h3>
+          ${text !== '' && html`<div class="ctext">${wholeNumbers(text)}</div>`}</div>
+        <div class="sacts">${buttons.map(({ label, look }, index) => html`
+          <button type="button" class="btn ${look}" data-index="${index}">${buttonText(label)}</button>`)}</div>
+      </div>`);
+    layer.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-index]');
+      if (button !== null) {
+        close();
+        resolve(buttons[Number(button.dataset.index)].answer);
+      }
+    });
+    layer.querySelector('.sacts').children[readyIndex].focus();
+  });
+}
+
+// → true for `yes`. Of a dangerous question «no» is the ready answer.
+export function confirm({ title, text, yes, no = 'إلغاء', isDanger = false }) {
+  return ask({
+    title, text, isDanger, image: isDanger ? 'warning.webp' : '', readyIndex: isDanger ? 1 : 0,
+    buttons: [
+      { answer: true, label: yes, look: isDanger ? 'danger-solid' : 'primary' },
+      { answer: false, label: no, look: 'ghost' },
+    ],
+  });
+}
+
+// A question with more than two answers, the first one ready. buttons: [{answer, label, look}]. → the answer he pressed
+export const choose = ({ title, text, buttons, image = '' }) => ask({ title, text, buttons, image });
+
+function askToLoseChanges() {
+  return confirm({ title: 'توجد تعديلات غير محفوظة', text: 'إذا أغلقت الآن فستضيع التعديلات.', yes: 'إغلاق دون حفظ',
+    no: 'رجوع للتعديل', isDanger: true });
+}
+
+// Every delete asks twice. title, yes: other words for the first question; what: what is deleted, when it is not all of «name»;
+// sure: other words for the second question
+export async function confirmDelete(name, text, { title = `حذف «${name}»؟`, yes = 'حذف', what = `«${name}»`,
+  sure = `سيتم حذف ${what} نهائياً ولا يمكن التراجع.` } = {}) {
+  const isSure = await confirm({ title, text, yes, isDanger: true });
+  if (!isSure) {
+    return false;
+  }
+  return confirm({ title: 'هل أنت متأكد؟', text: sure, yes: 'نعم، احذف', no: 'لا، رجوع', isDanger: true });
+}
+
+// Says why something can't be done. otherLabel: a second button for what he can do instead. → did he press it?
+export function explain({ title, text, otherLabel = '' }) {
+  const buttons = [{ answer: false, label: 'حسناً', look: 'primary' }];
+  if (otherLabel !== '') {
+    buttons.push({ answer: true, label: otherLabel, look: '' });
+  }
+  return ask({ title, text, isDanger: true, image: 'warning.webp', buttons });
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  4. A PHOTO
+// ──────────────────────────────────────────────────────────────────────
+// The photo over the whole screen; «إغلاق» closes it, and a tap beside it shakes the bar.
+export function viewPhoto(address, title) {
+  const { layer, close } = openLayer(html`
+    <div class="qview-box" role="dialog" aria-modal="true" aria-label="${title}">
+      <div class="qview-bar"><b>${wholeNumbers(title)}</b><button type="button" class="btn sm">إغلاق</button></div>
+      <div class="qview-img"><img src="${address}" alt="${title}"></div>
+    </div>`, 'qview');
+  const closeButton = layer.querySelector('button');
+  closeButton.addEventListener('click', close);
+  layer.querySelector('.qview-img').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) {
+      shake(layer.querySelector('.qview-bar'));
+    }
+  });
+  closeButton.focus();
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  5. NOTICE
+// ──────────────────────────────────────────────────────────────────────
+// Covers the page while something long is made. stop(): what «إلغاء» does; without it there is no such button.
+// → { tell(text) says how far it is, close() }
+export function showWorking(text, stop = null) {
+  const { layer, close } = openLayer(html`<div class="sheet sm working" role="status"><div class="sbody"><p>${text}</p></div>
+    ${stop !== null && html`<div class="sacts"><button type="button" class="btn ghost">إلغاء</button></div>`}</div>`);
+  layer.querySelector('button')?.addEventListener('click', stop);
+  return { tell: (newText) => { layer.querySelector('p').textContent = newText; }, close };
+}
+
+export function notice(text, isDelete = false) {
+  const root = document.getElementById('notice-root');
+  root.innerHTML = html`<div class="qnotice ${isDelete ? 'del' : 'ok'}" role="status"><span class="qn-ic" aria-hidden="true">✓</span>
+    <span class="qn-tx">${wholeNumbers(text)}</span><button type="button" class="btn primary qn-ok" aria-label="حسناً"></button></div>`.text;
+  root.classList.add('qn-block');
+  const button = root.querySelector('button');
+  button.addEventListener('click', () => {
+    root.replaceChildren();
+    root.classList.remove('qn-block');
+  });
+  button.focus();
+}
+
+// ════════════════════════════ END OF FILE ════════════════════════════

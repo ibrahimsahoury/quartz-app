@@ -1,0 +1,231 @@
+// ══════════════════════════════════════════════════════════════════════
+//  📄 app/ui/parts.js — the pieces every page is made of. Each returns html`…`; the looks are in ../css.
+//
+//  data-go="page" opens a page; data-act="name" runs that action of the page or window (ui/pages.js, ui/windows.js).
+// ══════════════════════════════════════════════════════════════════════
+//  CONTENTS
+//    1. PICTURES
+//    2. PAGE
+//    3. FIELDS
+// ══════════════════════════════════════════════════════════════════════
+import { countText } from './counts.js';
+import { html, wholeNumbers } from './html.js';
+import { smallIcon } from './icons.js';
+
+// ──────────────────────────────────────────────────────────────────────
+//  1. PICTURES
+// ──────────────────────────────────────────────────────────────────────
+// The raised pictures of the look, e.g. picture('defs-colors.webp')
+const PICTURES = new URL('../../img/look/', import.meta.url).pathname;
+export function picture(fileName) {
+  return html`<img class="art" src="${PICTURES}${fileName}" alt="" decoding="async" draggable="false">`;
+}
+
+// A record's own photo, or the picture that stands for it. size: 'sm', '' or 'lg'
+export function photoOr(photoAddress, fileName, size = '') {
+  if (photoAddress) {
+    return html`<img class="pimg ${size}" src="${photoAddress}" alt="" loading="lazy">`;
+  }
+  return html`<span class="pimg ${size}">${picture(fileName)}</span>`;
+}
+
+// A colour's circle. No colour = «بدون لون». size: '', 'md' or 'lg'
+export function swatch(color, size = 'lg') {
+  if (color === null) {
+    return html`<span class="sw ${size} none"></span>`;
+  }
+  let kind = '';
+  if (color.is_transparent) {
+    kind = 'clear';
+  } else if (color.is_multi) {
+    kind = 'multi';
+  }
+  return html`<span class="sw ${size} ${kind}" style="--sw:${color.hex || 'transparent'}"></span>`;
+}
+
+// A button's words; a « ✓» at their end is drawn as the small tick before them: «تم القبض ✓»
+const TICK = ' ✓';
+export const buttonText = (words) => (words.endsWith(TICK) ? html`${smallIcon('check')}${words.slice(0, -TICK.length)}` : words);
+
+// ──────────────────────────────────────────────────────────────────────
+//  2. PAGE
+// ──────────────────────────────────────────────────────────────────────
+// A page (see places.js) and those above it, the highest first
+const pathTo = (page) => (page === undefined ? [] : [...pathTo(page.parent), page]);
+const opening = ({ go, act }) => (act === undefined ? html`data-go="${go}"` : html`data-act="${act}"`);
+
+// parent: the page above, or null for a main page. here: its name in the path, when it is not the title. under: a line under the title.
+export function pageHead({ title, parent = null, here = title, buttons = null, under = null }) {
+  const path = parent && html`
+    <div class="crumbbar">
+      <button type="button" class="btn back" ${opening(parent)}>${smallIcon('back')}رجوع</button>
+      <nav class="crumbs" aria-label="المسار">${pathTo(parent).map((page) => html`
+        <button type="button" ${opening(page)}>${wholeNumbers(page.title)}</button><span class="sep" aria-hidden="true">‹</span>`)}
+        <span class="cur">${wholeNumbers(here)}</span></nav>
+    </div>`;
+  return html`${path}
+    <div class="head"><div class="ht"><h1>${wholeNumbers(title)}</h1>${under && html`<p class="sub">${wholeNumbers(under)}</p>`}</div>${buttons && html`<div class="hacts">${buttons}</div>`}</div>`;
+}
+
+// «+ 5 −»: a quantity changed by a tap (the actions `more` and `fewer`) or typed. box: html`…`, the attributes of its box
+export const qtyStepper = (box) => html`<span class="stepper nv-step"><button type="button" data-act="more" aria-label="زيادة الكمية">+</button>
+  <input type="text" name="qty" inputmode="numeric" maxlength="7" autocomplete="off" aria-label="الكمية" ${box}>
+  <button type="button" data-act="fewer" aria-label="إنقاص الكمية">−</button></span>`;
+
+export function addButton() {
+  return html`<button type="button" class="btn primary" data-act="add">${smallIcon('plus')}إضافة</button>`;
+}
+
+export function tile({ go, title, image, count = '' }) {
+  return html`<div class="tile hub" role="button" tabindex="0" data-go="${go}">
+    <span class="ibox">${picture(image)}</span><span class="t">${title}</span>
+    ${count !== '' && html`<span class="cnt">${count}</span>`}</div>`;
+}
+
+// A record's card. lines: [html`…`]; buttons: [{act, label, isDanger, isMain}]; place: its number in the list, shown in a corner;
+// corner: what is in the other corner
+export function card({ id, name, visual, lines, buttons, classes = '', place = null, corner = null }) {
+  return html`<div class="card ${classes}" data-card="${id}">
+    ${place !== null && html`<span class="seqn">تسلسل ${place}</span>`}${corner && html`<span class="ctag">${corner}</span>`}
+    <div class="cbody"><div class="cvis">${visual}</div><div class="cname">${name}</div>
+      ${lines.map((line) => html`<div class="cline">${line}</div>`)}</div>
+    ${buttons.length > 0 && html`<div class="cacts">${buttons.map((button) => html`
+      <button type="button" class="btn sm ${button.isDanger && 'danger'} ${button.isMain && 'primary'}" data-act="${button.act}"
+        data-id="${id}">${button.label}</button>`)}
+    </div>`}</div>`;
+}
+
+// Over the cards of records that can be stopped, e.g. «7 موظفين · موقوف واحد»
+export function countLine(records, noun, stoppedNoun = 'stopped') {
+  const stoppedCount = records.filter((record) => record.stopped_at !== null).length;
+  return html`<p class="countline">${countText(records.length, noun)}${stoppedCount > 0 && ` · ${countText(stoppedCount, stoppedNoun)}`}</p>`;
+}
+
+// The buttons of a record that can be stopped, for whoever has the keys.
+export function recordButtons({ record, mayEdit, mayDelete }) {
+  const buttons = [];
+  if (mayDelete) {
+    buttons.push({ act: 'stop', label: record.stopped_at === null ? 'إيقاف' : 'تشغيل' });
+  }
+  if (mayEdit) {
+    buttons.push({ act: 'edit', label: 'تعديل' });
+  }
+  if (mayDelete) {
+    buttons.push({ act: 'delete', label: 'حذف', isDanger: true });
+  }
+  return buttons;
+}
+
+// One of several choices, e.g. the kinds above the suppliers. list: [{value, label, count}]; count may be left out
+export function chips(list, chosen, act) {
+  return html`<div class="chips" role="group">${list.map(({ value, label, count }) => html`
+    <button type="button" class="chip ${value === chosen && 'on'}" data-act="${act}" data-value="${value}"
+      aria-pressed="${String(value === chosen)}">${label}${count !== undefined && html` <span class="cn">${count}</span>`}</button>`)}</div>`;
+}
+
+// A few choices joined in one bar. list: [{value, label}]
+export function segments(list, chosen, act) {
+  return html`<div class="seg" role="group">${list.map(({ value, label }) => html`
+    <button type="button" class="${value === chosen && 'on'}" data-act="${act}" data-value="${value}"
+      aria-pressed="${String(value === chosen)}">${label}</button>`)}</div>`;
+}
+
+// Its × is worked by ui/boxes.js.
+export function searchBox(typed, placeholder) {
+  return html`<div class="search">${smallIcon('search', 21, 'sic')}
+    <input type="search" data-input="search" value="${typed}" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off">
+    <button type="button" class="sclear" data-clear-search aria-label="مسح البحث" ${typed === '' && 'hidden'}>×</button></div>`;
+}
+
+// A row of a table. A cell is a text, html`…`, or { content, look, span }; look: of the whole row (a row without one is striped)
+const cellOf = (cell) => (cell?.content === undefined ? html`<td>${wholeNumbers(cell)}</td>`
+  : html`<td class="${cell.look ?? ''}" colspan="${cell.span ?? 1}">${wholeNumbers(cell.content)}</td>`);
+export const tableRow = (cells, look = '') => html`<tr ${look !== '' && html`class="${look}"`}>${cells.map(cellOf)}</tr>`;
+
+// titles: ['الصنف', { title: 'الوزن', under: 'كغ' }]; rows: [[cell, …]] or [tableRow(…)]; foot: the cells of the last line, or null
+export function table({ label, titles, rows, foot = null, classes = '' }) {
+  const titleOf = (title) => (typeof title === 'string' ? title : html`${title.title}<small>${title.under}</small>`);
+  return html`<div class="qtbl-wrap"><table class="qtbl ${classes}" aria-label="${label}">
+    <thead><tr>${titles.map((title) => html`<th scope="col">${titleOf(title)}</th>`)}</tr></thead>
+    <tbody>${rows.map((row) => (Array.isArray(row) ? tableRow(row) : row))}</tbody>${foot && html`<tfoot>${tableRow(foot)}</tfoot>`}</table></div>`;
+}
+
+// While something is being read, and when it could not be read: the button reads the page again.
+export const loadingBox = html`<div class="empty" role="status"><p>جارٍ التحميل…</p></div>`;
+export const failureBox = (message) => html`<div class="empty"><p>${wholeNumbers(message)}</p>
+  <button type="button" class="btn" data-act="try-again">إعادة المحاولة</button></div>`;
+
+export function emptyBox(text) {
+  return html`<div class="empty">${picture('empty.webp')}<p>${wholeNumbers(text)}</p></div>`;
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  3. FIELDS
+// ──────────────────────────────────────────────────────────────────────
+const optionalMark = html` <span class="opt-t">(اختياري)</span>`;
+
+// What each kind of box asks of the phone's keyboard.
+const INPUT_KINDS = {
+  text:   html`type="text"`,
+  digits: html`type="text" inputmode="numeric" dir="ltr"`,
+  amount: html`type="text" inputmode="decimal" dir="ltr"`,
+  phone:  html`type="tel" inputmode="tel" dir="ltr"`,
+  latin:  html`type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
+};
+
+export function textField({ name, label, value = '', kind = 'text', placeholder = '', maxLength = 80, isOptional = false, unit = '',
+  isLocked = false, note = '', warning = '', classes = '', autocomplete = 'off' }) {
+  const box = html`<input name="${name}" ${INPUT_KINDS[kind]} value="${value}" placeholder="${placeholder}" maxlength="${maxLength}"
+    autocomplete="${autocomplete}" ${isLocked && 'readonly'}>`;
+  return html`<label class="${classes}"><span class="lbl-t">${label}${isOptional && optionalMark}</span>
+    ${unit === '' ? box : html`<span class="inrow">${box}<span class="unit">${unit}</span></span>`}
+    ${note !== '' && html`<span class="hint">${wholeNumbers(note)}</span>`}
+    ${warning !== '' && html`<span class="fmsg warn">${wholeNumbers(warning)}</span>`}</label>`;
+}
+
+// e.g. '2026-12-31' → '31/12/2026'
+export const writtenDay = (day) => (day === '' ? 'يوم/شهر/سنة' : day.split('-').reverse().join('/'));
+
+// A day's box, with the day written over it: the phone's own «mm/dd/yyyy» confused him (owner's decision). ui/boxes.js keeps it right.
+// attributes: html`…` of the box, e.g. its name
+export const dateBox = (day, attributes) => html`<span class="qdate"><input type="date" value="${day}" ${attributes}>
+  <span class="qdate-t ${day === '' && 'ph'}" aria-hidden="true">${writtenDay(day)}</span></span>`;
+
+export function notesField(value) {
+  return html`<label class="pp-wide"><span class="lbl-t">ملاحظات${optionalMark}</span>
+    <textarea name="notes" rows="2" maxlength="300">${value}</textarea></label>`;
+}
+
+export function options(list, chosen) {
+  return list.map(({ value, label }) => html`<option value="${value}" ${value === chosen && 'selected'}>${label}</option>`);
+}
+
+// addAct: the action of a «+ إضافة» beside the list, or '' for none.
+export function selectField({ name, label, list, chosen, isOptional = false, addAct = '', classes = '' }) {
+  return html`<div class="pp-area-row ${classes}">
+    <label><span class="lbl-t">${label}${isOptional && optionalMark}</span><select name="${name}">${options(list, chosen)}</select></label>
+    ${addAct !== '' && html`<button type="button" class="btn sm ghost" data-act="${addAct}">${smallIcon('plus')}إضافة</button>`}</div>`;
+}
+
+export function checkField({ name, label, isChecked, look = 'check' }) {
+  return html`<label class="${look}"><input type="checkbox" name="${name}" ${isChecked && 'checked'}> ${label}</label>`;
+}
+
+// The eye beside it is worked by ui/pages.js and ui/windows.js (togglePin).
+export function pinField({ name, label, hint = '', placeholder = '', autocomplete = 'new-password' }) {
+  return html`<label class="pinf"><span class="lbl-t">${label}</span>
+    <span class="pinw"><input type="password" name="${name}" inputmode="numeric" dir="ltr" data-pin autocomplete="${autocomplete}" maxlength="12"
+      placeholder="${placeholder}">
+      <button type="button" class="pineye" data-act="toggle-pin" aria-label="إظهار الرقم السري">${smallIcon('eye')}</button></span>
+    ${hint !== '' && html`<span class="hint">${hint}</span>`}</label>`;
+}
+
+export function togglePin(button) {
+  const box = button.parentElement.querySelector('input');
+  const isHidden = box.type === 'password';
+  box.type = isHidden ? 'text' : 'password';
+  button.setAttribute('aria-label', isHidden ? 'إخفاء الرقم السري' : 'إظهار الرقم السري');
+  button.innerHTML = smallIcon(isHidden ? 'eye-off' : 'eye').text;
+}
+
+// ════════════════════════════ END OF FILE ════════════════════════════

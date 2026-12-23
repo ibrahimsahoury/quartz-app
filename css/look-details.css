@@ -1,0 +1,154 @@
+/* ══════════════════════════════════════════════════════════════════
+   📄 css/look-details.css
+   QUARTZ — the measures of design number 8 (design/new-look/final/tokens.md and components.png on the branch
+   new-look-options): buttons, boxes, chips, tables, windows, messages and their states. Looks only.
+
+   المحتويات · CONTENTS
+     1. الأزرار · BUTTONS
+     2. الخانات · FIELDS
+     3. الشرائح والتبويبات · CHIPS AND TABS
+     4. العدّاد ومربع الاختيار · STEPPER AND TICK BOX
+     5. الجداول · TABLES
+     6. النوافذ والرسائل · WINDOWS
+     7. البطاقات والصور والشارات · CARDS
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ──────────────────────────────────────────────────────────────────
+   1. الأزرار · BUTTONS
+   ────────────────────────────────────────────────────────────────── */
+.btn,.au-card .btn.big{min-height:48px;padding:10px 14px;gap:9px;border-radius:13px;font-size:14px;line-height:24px}
+@media (min-width:1000px){.btn{min-height:46px}}
+.btn:is(.sm,.xs,.back),.card .cacts .btn{min-height:36px;padding:6px 12px;border-radius:10px;font-size:12px;line-height:20px}
+.btn :is(.ic,.fi){width:21px;height:21px;flex:none}
+.btn:is(.sm,.xs) :is(.ic,.fi){width:17px;height:17px}
+.btn.danger{border-color:var(--bad);background:var(--surface)}
+.btn:active:not(:disabled){transform:translateY(2px);box-shadow:inset 0 3px 6px rgb(68 42 36 / .22)}
+.btn.back{gap:9px;padding-inline:14px}
+.btn.back svg{width:21px;height:21px}
+.crumbbar{gap:9px}
+.crumbs{display:contents;font-size:14px;line-height:23px;color:var(--fg)}
+.crumbs :is(a,button){text-decoration:none;font-size:14px;font-weight:700;line-height:23px}
+.crumbs .sep{opacity:1;font-weight:500}
+.crumbs .sep:has(+.cur){margin-inline-end:-4px}
+.head .hacts{flex:1 1 100%;gap:9px}
+.linkb{text-decoration:none}
+
+/* ──────────────────────────────────────────────────────────────────
+   2. الخانات · FIELDS
+   ────────────────────────────────────────────────────────────────── */
+label,.lbl,.lbl-t,.sl-lbl,.sl-flbl,.nv-elbl{font-size:13px;line-height:21px;color:var(--fg)}
+.opt-t{font-size:inherit;font-weight:700;color:inherit}
+:is(#view,#modal-root) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;
+  background-color:var(--surface);font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px;text-align:start}
+:is(#view,#modal-root) input:is([inputmode=numeric],[inputmode=decimal],[type=number],[type=tel],.ltr,[dir=ltr]){text-align:right}
+textarea{resize:none!important}
+:is(#view,#modal-root) :is(input,textarea)[readonly],.sl-ro{background-color:var(--surface-2);color:#704a3e;border-color:var(--edge-line)}
+input::placeholder,textarea::placeholder{color:#704a3e;opacity:1}
+:is(#view,#modal-root) :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea):focus{outline:3px solid var(--accent-soft);outline-offset:0;border-color:var(--accent-ink)}
+:is(#view,#modal-root) :is(input,select).bad{border-color:var(--bad);color:var(--bad);box-shadow:none}
+.sl-picker,.sl-ro{min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px}
+.sl-picker.unset{font-weight:500}
+.sl-picker .fi{width:21px;height:21px;color:var(--fg)}
+/* the list and date boxes: the look's own arrow and calendar, on the left */
+select{appearance:none;-webkit-appearance:none}
+:is(#view,#modal-root) select{padding-left:44px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:left 14px center;background-size:21px}
+:is(#view,#modal-root) input[type=date]{direction:ltr;text-align:right}
+input[type=date]::-webkit-calendar-picker-indicator{position:absolute;left:14px;top:50%;width:21px;height:21px;margin:-10.5px 0 0;padding:0;cursor:pointer;opacity:1;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h2'/%3E%3C/svg%3E") center/21px no-repeat}
+.qdate-t{right:14px;font-family:var(--f-field);font-size:16px;font-weight:500}
+/* the search box: the glass on the left; once something is typed the × takes its place */
+#view .search input,#modal-root .search input{padding-inline-start:14px!important;padding-inline-end:46px!important}
+.search{max-width:none}
+.search .sic{inset-inline-start:auto;inset-inline-end:14px;width:21px;height:21px;color:var(--fg)}
+.search:has(.sclear:not([hidden])) .sic{display:none}
+.search .sclear{inset-inline-end:8px}
+/* the secret number: the eye on the left */
+#view .pinw>input[data-pin],#modal-root .pinw>input[data-pin]{padding:10px 14px 10px 50px;text-align:right;letter-spacing:.12em}
+.pineye{right:auto;left:0;color:var(--fg)}
+.pineye svg{width:21px;height:21px}
+
+/* ──────────────────────────────────────────────────────────────────
+   3. الشرائح والتبويبات · CHIPS AND TABS
+   ────────────────────────────────────────────────────────────────── */
+.chips{justify-content:center;gap:9px}
+.chip,.hchip,.stk-chip{min-height:39px;padding:8px 13px;gap:5px;border-radius:22px;font-size:13px;font-weight:700;line-height:21px;color:var(--fg)}
+@media (min-width:1000px){.chip,.hchip,.stk-chip{font-size:14px}.stk-row{gap:9px}}
+.chip .cn{font-size:inherit;color:inherit}
+:is(.chip,.hchip,.stk-chip.f:not(.b-positive,.b-negative)).on,.stk-chip.fam.on{background:var(--warm);border-color:var(--accent-ink);color:var(--accent-ink)}
+.seg{border:0;border-radius:0;background:none;overflow:visible;gap:12px}
+.seg button,.seg button+button,.sr-opt{min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;background:var(--surface);font-size:14px;font-weight:700;line-height:24px}
+.seg button.on,.sr-opt.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+
+/* ──────────────────────────────────────────────────────────────────
+   4. العدّاد ومربع الاختيار · STEPPER AND TICK BOX
+   ────────────────────────────────────────────────────────────────── */
+/* two small buttons with the number between them; the number can still be typed */
+.stepper{gap:9px;border:0;border-radius:0;background:none;overflow:visible}
+.stepper button{width:33px;min-height:36px;height:36px;border:1px solid var(--edge-line);border-radius:10px;background:var(--surface);font-size:16px;font-weight:700;line-height:20px}
+#view .stepper input,#modal-root .stepper input{width:52px;min-height:36px;height:36px;padding:0;border:0;background:none;text-align:center;font:700 21px/27px var(--f-num)}
+:is(#view,#modal-root) input[type=checkbox]:not(:is(.pm,.au-notify) input){appearance:none;-webkit-appearance:none;width:26px;height:26px;min-height:0;margin:0;border:1px solid var(--edge-line);border-radius:7px;background:var(--surface) center/20px no-repeat;cursor:pointer;flex:none}
+:is(#view,#modal-root) input[type=checkbox]:not(:is(.pm,.au-notify) input):checked{border-color:var(--accent);background-color:var(--accent);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E")}
+
+/* ──────────────────────────────────────────────────────────────────
+   5. الجداول · TABLES
+   ────────────────────────────────────────────────────────────────── */
+/* rows separated by one thin line, a filled heading and total (the owner's choice 2026-12-22: exactly as drawn) */
+.qtbl-wrap{border:1px solid var(--edge-line);border-radius:13px;background:var(--surface)}
+.qtbl,.sr-tbl{border:0;font-family:var(--f-field);font-size:13px;font-weight:600;line-height:19px}
+.qtbl :is(th,td),.sr-tbl :is(th,td){padding:11px 3px;border:0;border-top:1px solid var(--edge-line)}
+.qtbl thead tr:first-child th{border-top:0}
+.qtbl th,.qtbl th small{font-size:13px;font-weight:700;line-height:19px;color:var(--accent-ink)}
+.qtbl .mono,.sr-tbl .sr-name small{font:700 12px/19px var(--f-num);color:var(--fg)}
+.qtbl tbody tr:nth-child(even):not([class])>td{background:#fff7ef}
+.qtbl tfoot td,.qtbl tr.foot td,.sr-tbl tfoot td{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.sr-tbl .sr-name{text-align:center!important}
+
+/* ──────────────────────────────────────────────────────────────────
+   6. النوافذ والرسائل · WINDOWS
+   ────────────────────────────────────────────────────────────────── */
+.ovl{background:rgb(68 42 36 / .5)}
+.sheet{border-radius:19px;border-color:var(--edge-line);box-shadow:0 8px 22px #442a241c}
+.sheet .shd{padding:20px 20px 0;gap:9px;border-bottom:0;text-align:center;align-items:center}
+.sheet .shd h3{font-size:24px;line-height:38px}
+.sheet .shd .ssub{font-size:14px;line-height:23px;color:var(--fg)}
+.sheet .sbody{padding:16px 20px;gap:16px}
+.sheet .sacts{gap:12px;border-top:0;padding:4px 20px calc(20px + env(safe-area-inset-bottom,0px))}
+.sheet .sacts>.btn,.sheet .sacts .end{flex:1 1 0;min-width:0}
+.sheet .sacts .end{margin:0}
+.sheet .sacts .end .btn{flex:1}
+.btn.ghost,.sheet .sacts .btn.ghost{background:var(--surface)}
+@media (max-width:600px){.sheet,.sheet.sm,.sheet.lg,.sheet.xl{border:0;border-radius:28px 28px 0 0;box-shadow:0 -16px 40px #442a2438}}
+/* a question or a message */
+.sheet.confirm .sbody{gap:12px;padding-top:16px}
+.sheet.confirm h3{font-size:16px;line-height:26px}
+.sheet.confirm .ctext{color:var(--fg);font-size:14px;line-height:23px}
+.sheet.confirm .cic:has(.art),.sheet.confirm .cic .art{width:70px;height:70px}
+.btn.danger-solid{background:var(--surface);color:var(--bad)}
+.empty{gap:12px;padding:16px;border:1px solid var(--edge-line);background:var(--surface);color:var(--fg);box-shadow:var(--raise)}
+.empty>.art{width:70px;height:70px}
+.toast{padding:14px;border-radius:10px;box-shadow:0 8px 22px #442a2430}
+.toast.ok{background:#e1f4e9;color:var(--ok)}
+.toast.err{background:#ffe2df;color:var(--bad)}
+.okbox{background:#e1f4e9}
+.err{background:#ffe2df}
+
+/* ──────────────────────────────────────────────────────────────────
+   7. البطاقات والصور والشارات · CARDS
+   ────────────────────────────────────────────────────────────────── */
+.card{padding:16px 10px}
+.card.sel,.tile.sel{border:1px solid var(--accent-ink);background:var(--warm);color:var(--accent-ink)}
+.card .cname{font-size:16px;line-height:26px}
+.card .cline{font-size:12px;line-height:20px;color:var(--fg)}
+.card .cacts{gap:12px;border-top-color:var(--edge-line)}
+.pill{padding:4px 11px;border-radius:22px;font-size:12px;line-height:20px;background:var(--surface-2);color:var(--fg)}
+.pill.ok{background:#e1f4e9}
+.pill.bad{background:#ffe2df}
+/* a 3D picture stands on the card itself, with no box behind it */
+.pimg:has(>.art),.pimg.sm:has(>.art){width:62px;height:62px;background:none;overflow:visible}
+.pimg.lg:has(>.art){width:62px;height:62px}
+.pimg>.art{width:100%;height:100%;filter:drop-shadow(0 4px 4px #442a2421)}
+
+/* ════════════════════════════ END OF FILE ════════════════════════════ */

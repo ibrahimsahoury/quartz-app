@@ -1,0 +1,94 @@
+/* ══════════════════════════════════════════════════════════════════
+   📄 css/shell.css
+   QUARTZ — app shell (step 2): the fixed bottom tab bar, the room it needs at the bottom of every page,
+   and the «لسا عم تنبنى» page.
+   ══════════════════════════════════════════════════════════════════ */
+
+:root{
+  --tabbar-h:72px;
+  --tabbar-gap:8px;   /* the bar floats this far above the bottom edge (owner's picture) */
+  --tabbar-shadow:0 6px 22px rgb(60 45 20 / .14);
+  --tabbar-room:calc(var(--tabbar-h) + var(--tabbar-gap) + env(safe-area-inset-bottom,0px));   /* what the bar takes at the bottom */
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   1. الشريط · BAR
+   ────────────────────────────────────────────────────────────────── */
+/* The bar
+   a floating rounded bar; the page you're on is a filled gold pill (owner's picture) */
+.tabbar{position:fixed;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
+  bottom:calc(var(--tabbar-gap) + env(safe-area-inset-bottom,0px));z-index:50;max-width:720px;margin:0 auto;
+  background:var(--surface);
+  border:1px solid var(--line);border-radius:22px;box-shadow:var(--tabbar-shadow);padding:0 4px}
+.tabbar .tabs{display:flex;height:var(--tabbar-h);margin:0 auto}
+.tab{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px 2px 5px;margin:6px 2px;border-radius:16px;
+  color:var(--muted);text-decoration:none;font-size:.74rem;font-weight:700;line-height:1.2;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s}
+.tab .tic{display:grid;place-items:center;width:40px;height:26px;border-radius:999px}
+.tab .fi{width:22px;height:22px}
+.tab .tl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab:hover{color:var(--fg)}
+.tab[aria-current="page"]{color:#fff;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 82%,#fff),color-mix(in srgb,var(--accent) 80%,#6b4a12));
+  box-shadow:0 3px 8px rgb(140 100 30 / .28),inset 0 1px 0 rgb(255 255 255 / .35)}
+.tab[aria-current="page"] .fi{stroke-width:2.3}
+.tab:focus-visible{outline:3px solid var(--accent);outline-offset:-3px;border-radius:16px}
+@media (max-width:360px){.tab{font-size:.7rem;margin-inline:1px}.tab .tic{width:34px}}
+
+/* ──────────────────────────────────────────────────────────────────
+   2. مساحة للشريط السفلي · BAR SPACE
+   ────────────────────────────────────────────────────────────────── */
+/* Room for the bar: it never covers content */
+main#view{padding-bottom:calc(var(--tabbar-room) + 28px)}
+html{scroll-padding-bottom:calc(var(--tabbar-room) + 16px)}
+#toast-root{bottom:calc(var(--tabbar-room) + 14px)}
+/* The parts page's sticky save bar (assembly) sits on top of the tab bar, and its toasts above both. */
+.asm-edbar{bottom:calc(var(--tabbar-room) + 8px)}
+body:has(.asm-edbar) #toast-root{bottom:calc(var(--tabbar-room) + 84px)}
+@media (max-width:420px){body:has(.asm-edbar) #toast-root{bottom:calc(var(--tabbar-room) + 128px)}}
+/* A sheet is open: it covers the bar, so toasts go back to sitting above the sheet's buttons. */
+body.locked #toast-root{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+/* Phones: while typing (the keyboard is up) the bar steps aside. */
+@media (pointer:coarse){
+  body:has(#view :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),textarea):focus) .tabbar{display:none}
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   3. قيد البناء · PLACEHOLDER
+   ────────────────────────────────────────────────────────────────── */
+/* «لسا عم تنبنى»
+   (same column as the hubs they open from) */
+.wrap:has(>.soon-page){max-width:760px}
+.soon-page{gap:12px}
+.soon-page h2{font-size:1.12rem;color:var(--fg)}
+.soon-page p{max-width:52ch;line-height:1.7}
+
+/* ──────────────────────────────────────────────────────────────────
+   4. الإشعارات · NOTIFICATIONS
+   ────────────────────────────────────────────────────────────────── */
+/* (owner decisions «loading» 10): the bell in the top bar and its sheet */
+.q-bell{position:relative;margin-inline-start:auto;flex:none;color:var(--accent-ink)}
+.q-bell .fi{width:20px;height:20px}
+.q-bell-off{color:var(--muted)}
+.q-bell-off::after{content:"";position:absolute;width:26px;height:2px;background:currentColor;transform:rotate(-45deg);box-shadow:0 0 0 1px var(--surface)}   /* alerts off: the bell is crossed out */
+.q-bell + .top-menu{margin-inline-start:0}
+.q-bell[hidden]{display:none}                        /* the bell shows on the home page only (js/notify.js) */
+.q-bell[hidden] + .top-menu{margin-inline-start:auto}
+.q-bell-n{position:absolute;top:-6px;inset-inline-end:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--bad);color:#fff;
+  font-size:.72rem;font-weight:700;line-height:20px;text-align:center;font-family:var(--f-body);box-shadow:0 0 0 2px var(--surface)}
+.q-bell-n[hidden]{display:none}
+body.q-out .q-bell{display:none!important}
+/* the groups in the sheet (owner 2026-12-21): a title with its count, then its notifications */
+.nt-group{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.nt-gh{display:flex;align-items:center;gap:8px;margin:0;font-size:1rem;color:var(--accent-ink)}
+.nt-gn{background:var(--accent);color:var(--accent-fg);border-radius:999px;padding:0 9px;font-size:.8rem;line-height:1.7}
+.nt-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.nt-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);display:flex;flex-direction:column;gap:6px;min-width:0}
+.nt-item.unread{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));background:var(--accent-soft)}
+.nt-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78rem;color:var(--muted)}
+.nt-dot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:none}
+.nt-text{margin:0;line-height:1.6;overflow-wrap:anywhere;font-size:.92rem}
+.nt-lines{list-style:none;margin:0;padding:8px 10px;border-radius:10px;background:var(--surface-2);display:flex;flex-direction:column;gap:4px;font-size:.88rem;line-height:1.6;overflow-wrap:anywhere}
+.nt-pair{display:flex;justify-content:space-between;gap:12px}
+.nt-pair span{color:var(--muted)}
+.nt-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+
+/* ════════════════════════════ END OF FILE ════════════════════════════ */
