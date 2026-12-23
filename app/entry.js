@@ -15,6 +15,7 @@ import { loginPage, setupPage, stoppedPage } from './screens/login.js';
 import { showBrand } from './ui/brand.js';
 import { isInstalled, prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
+import { explain } from './ui/windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. OPENING THE PROGRAM
@@ -62,22 +63,43 @@ async function sendHimOut() {
   app.pages.refresh();
 }
 
+const TOLD_KEY  = 'quartz.no-room-told';        // the version that he was told about
+const ASKED_KEY = 'quartz.page-after-update';   // there when he pressed «تحديث» himself: app/screens/new-version.js
+
+// A full phone: each opening tries again, and the version that is there opens. He reads why once for every new version, and whenever he asked
+// for it himself.
+async function tellNoRoom(version) {
+  const wasTold = localStorage.getItem(TOLD_KEY) === version.pack;
+  if (wasTold && sessionStorage.getItem(ASKED_KEY) === null) {
+    return;
+  }
+  localStorage.setItem(TOLD_KEY, version.pack);
+  await explain({
+    title: 'لم يُحفظ التحديث',
+    text: 'مساحة التخزين في هذا الجهاز ممتلئة. يستمر البرنامج في العمل كما كان. احذف من الجهاز ما لا تحتاجه، ثم افتح البرنامج من جديد ليُحفظ التحديث.',
+  });
+}
+
 // A page that is only «جارٍ التحميل…»: when its work ends, the program opens in its place.
 const openingPage = {
   load: async () => {
     const kept = await keptVersion();
+    let version;
     try {
-      const version = await (kept === null ? askForVersion() : Promise.race([askForVersion(), waitedLongEnough()]));
+      version = await (kept === null ? askForVersion() : Promise.race([askForVersion(), waitedLongEnough()]));
       if (version === null) {
         await sendHimOut();
         return;
       }
       await keepVersion(app.connection, version, showProgress);
     } catch (error) {
-      // no internet, or trouble in the store: the version on the phone is whole and opens
+      // no internet, trouble in the store, or a full phone: the version on the phone is whole and opens
       const canOpenWithout = kept !== null && error instanceof ActionError;
       if (!canOpenWithout) {
         throw error;
+      }
+      if (error.reason === 'no_room') {
+        await tellNoRoom(version);
       }
     }
     await navigator.serviceWorker.ready;   // it gives the program its files
@@ -102,7 +124,8 @@ const lookOfPage = document.documentElement.dataset.look ?? null;
 async function findLook() {
   const kept = keptLook();
   if (isInstalled() && lookOfPage !== null) {
-    return { look: lookOfPage, heldUntil: null, isHis: kept?.isHis };   // an icon keeps the look that it was made with
+    // an icon keeps the look that it was made with
+    return { look: lookOfPage, heldUntil: kept?.look === lookOfPage ? kept.heldUntil : null, isHis: kept?.isHis };
   }
   if (kept !== null && mayShow(kept)) {
     return kept;

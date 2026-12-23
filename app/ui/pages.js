@@ -5,6 +5,7 @@
 //    load(recordId) reads what it needs from the database and keeps it (optional); #edit-order/5 gives it '5'
 //    render()       → html`…`
 //    onShown(view)  after it is on the screen (optional)
+//    hasPeriods     true when «اليوم», «شهر»… are chosen on it: it is read again when he comes back to the program on another day (optional)
 //    actions        {name: (element) => …} for data-act buttons, data-input boxes and data-submit forms
 //
 //  A page that was read before is drawn at once from the memory (data/memory.js), and again when the server answers something else.
@@ -17,7 +18,7 @@
 import { tellFailure } from '../data/connection.js';
 import { html } from './html.js';
 import { failureBox, loadingBox, togglePin } from './parts.js';
-import { clockText } from './text.js';
+import { clockText, todayText } from './text.js';
 import { closeAllWindows, explain, runOnce, showFormError, submitForm } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -110,6 +111,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   let shownName = '';
   let showing = 0;     // grows with every page shown, so a slow answer never lands on a newer page
   let topLine = null;  // over the page: what he sees is old
+  let readOn = '';     // the day on which the page was read
 
   function draw() {
     view.innerHTML = html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text;
@@ -211,6 +213,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     const isAnotherPage = found.name !== shownName;
     shownName = found.name;
     pages.current = found.page;
+    readOn = todayText();
     topLine = null;
     view.classList.remove('asking');
     onShown(shownName);
@@ -225,6 +228,12 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       await fill(found, recordId, isOpen);
     } catch (error) {
       showFailure(error, isOpen);
+    }
+  }
+
+  function readIfNewDay() {
+    if (!document.hidden && pages.current?.hasPeriods && readOn !== todayText()) {
+      pages.refresh();
     }
   }
 
@@ -250,6 +259,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   };
   listenTo(view, pages);
   window.addEventListener('hashchange', pages.refresh);
+  document.addEventListener('visibilitychange', readIfNewDay);
+  window.addEventListener('focus', readIfNewDay);
   return pages;
 }
 

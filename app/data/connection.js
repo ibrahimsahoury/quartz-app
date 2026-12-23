@@ -2,7 +2,7 @@
 //  📄 app/data/connection.js — the app's one door to the database: signing in, reading rows, running actions.
 //
 //  The screens never talk to Supabase themselves. They get a `connection` made here:
-//    connection.logIn(username, pin) · letPhoneIn(username, pin, code) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
+//    connection.logIn(username, pin, iconLook) · letPhoneIn(username, pin, code) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
@@ -48,7 +48,7 @@ export const SAVED_BEFORE = 'QZ001';
 
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
-  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE or ''
+  // reason: 'duplicate', 'in_use', 'not_allowed', 'looking', 'at_once', SAVED_BEFORE, NOT_KEPT (phone-store.js) or ''
   constructor(message, isOffline = false, reason = '') {
     super(message);
     this.isOffline = isOffline;
@@ -117,7 +117,7 @@ async function askServer(supabase, name, body) {
   if (error) {
     throw readableError(error, error.context?.status);
   }
-  if (data.result === 'refused') {
+  if (data.result === 'refused' && data.message !== undefined) {   // without words it is an answer: the owner refused his request for a new PIN
     throw new ActionError(data.message);
   }
   return data;
@@ -127,8 +127,8 @@ const askLoginServer = (supabase, body) => askServer(supabase, 'login', body);
 
 // who: { action: 'login', username, pin }, or { action: 'passkey_login', … } with what passkey.js signed
 // or { action: 'let_phone_in', username, pin, code }: the owner on a new phone, with the code from his email
-// → 'ok', 'wrong', 'locked', 'stopped', 'program_stopped', 'device_waiting', 'device_refused' or 'code_sent': let_phone_in is next, which may
-//   answer 'wrong_code' or 'code_locked'; with a passkey also 'expired', or 'unknown' when nobody has this key any more
+// → 'ok', 'wrong', 'locked', 'stopped', 'program_stopped', 'device_waiting', 'device_refused', 'install_again': this icon is not his any more,
+//   or 'code_sent': let_phone_in is next, which may answer 'wrong_code' or 'code_locked'; with a passkey also 'expired', or 'unknown' when nobody has this key any more
 async function logIn(supabase, session, storage, deviceLabel, who) {
   const answer = await askLoginServer(supabase, { ...who, device_token: deviceToken(storage), device_label: deviceLabel });
   if (answer.result === 'ok') {
@@ -139,6 +139,13 @@ async function logIn(supabase, session, storage, deviceLabel, who) {
     }
   }
   return answer.result;
+}
+
+// A name and a picture for the app of whoever opens the link; this browser gets the same ones when it asks again.
+// → { look, heldUntil: from then on it asks again }, or null: employees use all of them
+async function offerLook(supabase, storage) {
+  const { look, held_until: heldUntil } = await askLoginServer(supabase, { action: 'offer_look', device_token: deviceToken(storage) });
+  return look === null ? null : { look: String(look), heldUntil };
 }
 
 // Is this the PIN of whoever is signed in? For the locked screen. → 'ok', 'wrong' or 'locked'
@@ -408,7 +415,8 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
   }
 
   return {
-    logIn:        (username, pin) => logIn(supabase, session, storage, deviceLabel, { action: 'login', username, pin }),
+    // iconLook: which look the icon has that he signs in from; undefined in a browser
+    logIn:        (username, pin, iconLook) => logIn(supabase, session, storage, deviceLabel, { action: 'login', username, pin, icon_look: iconLook }),
     letPhoneIn:   (username, pin, code) => logIn(supabase, session, storage, deviceLabel, { action: 'let_phone_in', username, pin, code }),
     logOut:       () => logOut(supabase, session, storage),
     numberToSign: () => askLoginServer(supabase, { action: 'passkey_challenge' }).then(({ challenge }) => challenge),
@@ -417,7 +425,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     changeMyPin:  (oldPin, newPin) => changeMyPin(supabase, storage, oldPin, newPin),
     hasOwner:     () => askLogin({ action: 'has_owner' }).then((answer) => answer === 'yes'),
     isProgramStopped: () => askLogin({ action: 'is_program_stopped' }).then((answer) => answer === 'yes'),
-    offerLook:    () => askLoginServer(supabase, { action: 'offer_look' }).then(({ look, held_until }) => ({ look: String(look), heldUntil: held_until })),
+    offerLook:    () => offerLook(supabase, storage),
     // → 'ok', 'wrong_code' or 'done_before'
     createOwner:  ({ setupCode, name, username, pin }) => askLogin({ action: 'create_owner', setup_code: setupCode, name, username, pin }),
     askNewPin:    (username) => forgottenPin('ask_new_pin', username),

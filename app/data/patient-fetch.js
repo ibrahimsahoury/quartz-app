@@ -1,25 +1,39 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📄 app/data/patient-fetch.js — fetch() that gives up: where the internet is weak, a request can hang for minutes without a word.
+//  The few long works are waited for longer, and whoever waits is told that the server is silent (app/ui/windows.js).
 // ══════════════════════════════════════════════════════════════════════
 const LONGEST_SILENCE_MS = 20_000;
 
 // Here nothing arrives until the whole work is done: a photo on its way up, a photo being read, a whole year being copied.
 const LONG_WORKS = [
-  '/storage/v1/object/', '/functions/v1/assistant', '/rpc/backup_data', '/rpc/restore_backup', '/rpc/close_year',
+  '/storage/v1/object/photos/', '/functions/v1/assistant', '/rpc/backup_data', '/rpc/restore_backup', '/rpc/close_year',
   '/rpc/reset_movements', '/rpc/reset_openings', '/rpc/clear_everything',
 ];
 const LONGEST_WORK_MS = 180_000;
 
 const NO_CONTENT = 204;   // done, and there is nothing to read
 
+const silenceListeners = new Set();
+
+// tell() is called when a long work has heard nothing from the server for LONGEST_SILENCE_MS and goes on waiting. → a function that ends it
+export function listenToSilence(tell) {
+  silenceListeners.add(tell);
+  return () => silenceListeners.delete(tell);
+}
+
 // The same as fetch(), but it fails after so long without a sign of life. An answer that still arrives, however slowly, is waited for.
 export async function patientFetch(address, options) {
   const isLongWork = LONG_WORKS.some((path) => String(address).includes(path));
   const giveUp = new AbortController();
   let alarm;
+  const stop = () => giveUp.abort();
+  const tellAndGoOn = () => {
+    silenceListeners.forEach((tell) => tell());
+    alarm = setTimeout(stop, LONGEST_WORK_MS - LONGEST_SILENCE_MS);
+  };
   const waitAgain = () => {
     clearTimeout(alarm);
-    alarm = setTimeout(() => giveUp.abort(), isLongWork ? LONGEST_WORK_MS : LONGEST_SILENCE_MS);
+    alarm = setTimeout(isLongWork ? tellAndGoOn : stop, LONGEST_SILENCE_MS);
   };
 
   waitAgain();

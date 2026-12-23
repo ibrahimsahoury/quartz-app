@@ -2,20 +2,22 @@
 //  📄 app/data/program.js — downloads the program to the phone after signing in, and brings only what changed later.
 //
 //  tools/publish.js puts in the closed store each file under its hash, and version.json: { files: { 'app/main.js': its hash, … } }.
-//  Here they are kept under program/…, where shell/service-worker.js gives them from.
+//  Here each version stands whole in a copy of its own, under program/…, where shell/service-worker.js gives its files from. An update is
+//  written beside the version that is there: whatever stops it in the middle, that one is whole and opens.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT IS ON THE PHONE
 //    2. DOWNLOADING
 //    3. TAKING IT AWAY
 // ══════════════════════════════════════════════════════════════════════
-import { removeAllFromPhone } from './phone-store.js';
+import { ActionError } from './connection.js';
+import { ifPossible, removeAllFromPhone } from './phone-store.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT IS ON THE PHONE
 // ──────────────────────────────────────────────────────────────────────
-const PROGRAM_COPY = 'quartz-program';        // shell/service-worker.js gives the files from here
-export const LOGIN_COPY = 'quartz-login';     // and those of the login page from here: it fills this one itself
+const PROGRAM_COPY = 'quartz-program';        // how the name of every copy begins. e.g. 'quartz-program-1766480000000', the moment it was made
+export const LOGIN_COPY = 'quartz-login';     // the files of the login page: shell/service-worker.js fills this one itself
 const VERSION_FILE = 'version.json';
 
 // The address that everybody is given: the login page. Every page tells how far above itself it is (data-home)
@@ -24,11 +26,19 @@ export const PROGRAM_PAGE = `${HOME}program/app/index.html`;
 
 const addressOf = (path) => `${HOME}program/${path}`;
 
-// The version that is whole on this phone, or null
+// In the order they were made
+const programCopies = async () => (await caches.keys()).filter((name) => name.startsWith(PROGRAM_COPY));
+
+// Its list is written last: a copy without one was cut in the middle, and nobody opens it. → { copy, files, … } or null
+async function versionIn(copy) {
+  const list = await caches.match(addressOf(VERSION_FILE), { cacheName: copy });
+  return list === undefined ? null : { ...await list.json(), copy };
+}
+
+// The version of this phone: the last one that is whole, as in shell/service-worker.js. null on a new phone
 export async function keptVersion() {
-  const copies = await caches.open(PROGRAM_COPY);
-  const kept = await copies.match(addressOf(VERSION_FILE));
-  return kept === undefined ? null : kept.json();
+  const versions = await Promise.all((await programCopies()).map(versionIn));
+  return versions.filter((version) => version !== null).at(-1) ?? null;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -76,27 +86,61 @@ async function downloadOneByOne(connection, files, onProgress) {
   return contents;
 }
 
-// Brings the files of this version that the phone does not have.
+// The files of this version that the phone has already. → Map of path → its answer
+async function filesOnPhone(version) {
+  const kept = await keptVersion();
+  const samePaths = Object.keys(version.files).filter((path) => kept?.files[path] === version.files[path]);
+  const answers = await Promise.all(samePaths.map(async (path) => [path, await caches.match(addressOf(path), { cacheName: kept.copy })]));
+  return new Map(answers.filter(([, answer]) => answer !== undefined));
+}
+
+const answerOf = (path, content) => new Response(content, { headers: { 'content-type': TYPES[path.split('.').at(-1)] } });
+
+// What an update left that was cut in the middle, by a closed page or a phone that went off: nobody opens it, and it takes room.
+async function removeCutCopies() {
+  const copies = await programCopies();
+  const versions = await Promise.all(copies.map(versionIn));
+  const cutCopies = copies.filter((_name, index) => versions[index] === null);
+  await Promise.all(cutCopies.map((name) => caches.delete(name)));
+}
+
+const NO_ROOM_TEXT = 'مساحة التخزين في هذا الجهاز ممتلئة، فلا مكان للبرنامج. احذف من الجهاز ما لا تحتاجه، ثم حاول مرة أخرى.';
+
+// Writes a version in a copy of its own. ! Its list comes last: from that moment on it is the one that opens.
+async function writeCopy(version, files) {
+  const name = `${PROGRAM_COPY}-${Date.now()}`;
+  try {
+    const copy = await caches.open(name);
+    await Promise.all([...files].map(([path, answer]) => copy.put(addressOf(path), answer)));
+    await copy.put(addressOf(VERSION_FILE), new Response(JSON.stringify(version)));
+  } catch (error) {
+    console.error(error);   // each browser has a name of its own for a full phone
+    await caches.delete(name);
+    throw new ActionError(NO_ROOM_TEXT, false, 'no_room');
+  }
+}
+
+// Brings the files of this version that the phone does not have, and makes it the one that opens.
+// The reason of the error is 'no_room' when the phone is full: the version before it is still there.
 export async function keepVersion(connection, version, onProgress) {
-  // 1. Download everything first: when the internet stops, the version before it stays whole
-  const keptFiles = (await keptVersion())?.files ?? {};
-  const changed = Object.entries(version.files).filter(([path, hash]) => keptFiles[path] !== hash);
-  const isPackBetter = changed.length >= FEWEST_FOR_PACK && 'DecompressionStream' in window;   // an iPhone before 16.4 does not have it
+  if ((await keptVersion())?.pack === version.pack) {
+    return;
+  }
+  // 1. What is not on the phone is downloaded
+  await removeCutCopies();
+  const found = await filesOnPhone(version);
+  const missing = Object.entries(version.files).filter(([path]) => !found.has(path));
+  const isPackBetter = missing.length >= FEWEST_FOR_PACK && 'DecompressionStream' in window;   // an iPhone before 16.4 does not have it
   if (isPackBetter) {
     onProgress(null);   // one file: nobody tells how much of it arrived
   }
-  const contents = isPackBetter ? await downloadPack(connection, version) : await downloadOneByOne(connection, changed, onProgress);
+  const contents = isPackBetter ? await downloadPack(connection, version) : await downloadOneByOne(connection, missing, onProgress);
 
-  // 2. Write it. The list is taken away first and comes back last, so a version that is half written is never opened
-  const copies = await caches.open(PROGRAM_COPY);
-  await copies.delete(addressOf(VERSION_FILE));
-  for (const [path, content] of contents) {
-    const type = TYPES[path.split('.').at(-1)];
-    await copies.put(addressOf(path), new Response(content, { headers: { 'content-type': type } }));
-  }
-  const oldPaths = Object.keys(keptFiles).filter((path) => !(path in version.files));
-  await Promise.all(oldPaths.map((path) => copies.delete(addressOf(path))));
-  await copies.put(addressOf(VERSION_FILE), new Response(JSON.stringify(version)));
+  // 2. The new version beside the one before it, which goes when no window works with it any more (shell/service-worker.js)
+  const downloaded = [...contents].map(([path, content]) => [path, answerOf(path, content)]);
+  await writeCopy(version, new Map([...found, ...downloaded]));
+  // ! until 2026-12-23 a phone had one copy, by this name alone, and its service worker looks there first: so it goes at once
+  await caches.delete(PROGRAM_COPY);
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -112,8 +156,8 @@ const KEYS_OF_PHONE = ['quartz.device', 'quartz.session', 'quartz.passkey', 'qua
 // The owner stopped the program for everybody: it goes from this phone, with all the work on it.
 // ! What was not sent yet is lost: the owner wants it so.
 export async function takeProgramAway() {
-  await caches.delete(PROGRAM_COPY);
-  await removeAllFromPhone();
+  await Promise.all((await programCopies()).map((name) => caches.delete(name)));
+  await ifPossible(removeAllFromPhone());   // whatever the phone does, he leaves
   const keysOfWork = Object.keys(localStorage).filter((key) => key.startsWith(OUR_KEYS) && !KEYS_OF_PHONE.includes(key));
   keysOfWork.forEach((key) => localStorage.removeItem(key));
   localStorage.setItem(TAKEN_KEY, 'yes');

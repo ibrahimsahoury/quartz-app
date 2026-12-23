@@ -18,11 +18,12 @@ import { HOME, LOGIN_COPY } from './program.js';
 const LOOK_KEY  = 'quartz.look';
 const LOOK_NOTE = `${HOME}look`;   // the same for shell/service-worker.js, which can't read localStorage
 
-// → { look, heldUntil, isHis }, or null on a new phone. heldUntil: null when nobody else can get it. isHis: the owner signed in here
+// → { look, heldUntil, isHis }, or null on a new phone. heldUntil: until then nobody else can get it; null: nobody knows. isHis: the owner signed
+// in here
 export const keptLook = () => JSON.parse(localStorage.getItem(LOOK_KEY));
 
-// The database holds a look for a phone for some days (migration …4200_app_looks.sql). After them somebody else may have it.
-const isStillHeld = (heldUntil) => heldUntil === null || Date.now() < Date.parse(heldUntil);
+// The icon on this phone is not his any more (migration …4700_looks_stay.sql): from the link he gets another one.
+export const forgetLook = () => localStorage.removeItem(LOOK_KEY);
 
 // What the app is called on this phone
 export const appName = () => LOOK_NAMES[keptLook()?.look] ?? 'البرنامج';
@@ -34,7 +35,7 @@ export const lookFile = (look, fileName = '') => `${HOME}${look}/${fileName}`;
 export async function keepLook({ look, heldUntil, isHis = false }) {
   localStorage.setItem(LOOK_KEY, JSON.stringify({ look, heldUntil, isHis }));
   const copies = await caches.open(LOGIN_COPY);
-  await copies.put(LOOK_NOTE, new Response(look));
+  await copies.put(LOOK_NOTE, new Response(look)).catch(console.error);   // a full phone: its notifications show the picture before it
   // the page that the app opens, and its picture, for a day without internet
   for (const address of [lookFile(look), lookFile(look, ICON)]) {
     if (await copies.match(address) === undefined) {
@@ -48,11 +49,19 @@ export async function keepLook({ look, heldUntil, isHis = false }) {
 // ──────────────────────────────────────────────────────────────────────
 const OWNERS_OWN = { look: OWNER_LOOK, heldUntil: null, isHis: true };
 
-// May a page of the browser show this look? The database holds the fifteen for a time, and QUARTZ needs the owner's mark.
-export const mayShow = ({ look, heldUntil, isHis }) => (look === OWNER_LOOK ? isHis === true : isStillHeld(heldUntil));
+// May a page of the browser show this look without asking the server? One of the fifteen may be somebody else's by now, and QUARTZ needs the
+// owner's mark.
+export const mayShow = ({ look, heldUntil, isHis }) => (look === OWNER_LOOK ? isHis === true : Date.now() < Date.parse(heldUntil));
+
+// The look of the icon that the app is open from. An icon can't change, so an employee signs in only from one that is his (check_login()).
+// undefined in a browser, and on the owner's icon
+export function lookOfIcon(isIcon) {
+  const look = keptLook()?.look;
+  return isIcon && look !== OWNER_LOOK ? look : undefined;
+}
 
 // The look of whoever signed in here. isIcon: the program is open from its icon, and an icon can't change.
-// → { look, heldUntil }, or null: the phone goes on with the one it has
+// → as keptLook(), or null: the phone goes on with the one it has
 export async function askForLook(connection, account, isIcon) {
   if (account.is_owner) {
     return OWNERS_OWN;

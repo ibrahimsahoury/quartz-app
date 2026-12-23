@@ -9,9 +9,11 @@
 //    2. FORMS
 //    3. QUESTIONS
 //    4. A PHOTO
-//    5. NOTICE
+//    5. WAITING
+//    6. NOTICE
 // ══════════════════════════════════════════════════════════════════════
 import { tellFailure } from '../data/connection.js';
+import { listenToSilence } from '../data/patient-fetch.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
 
@@ -274,17 +276,48 @@ export function viewPhoto(address, title) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  5. NOTICE
+//  5. WAITING
 // ──────────────────────────────────────────────────────────────────────
-// Covers the page while something long is made. stop(): what «إلغاء» does; without it there is no such button.
-// → { tell(text) says how far it is, close() }
+const SILENCE_TEXT = 'لم يصل رد من الخادم بعد، وما زال الانتظار جارياً.';
+
+const workingWindow = (content, buttons = '') =>
+  openLayer(html`<div class="sheet sm working" role="status"><div class="sbody">${content}</div>${buttons}</div>`);
+
+// Covers the page while something long is made, and says when the server has been silent for long. stop(): what «إلغاء» does; without it there
+// is no such button. → { tell(text) says how far it is, close() }
 export function showWorking(text, stop = null) {
-  const { layer, close } = openLayer(html`<div class="sheet sm working" role="status"><div class="sbody"><p>${text}</p></div>
-    ${stop !== null && html`<div class="sacts"><button type="button" class="btn ghost">إلغاء</button></div>`}</div>`);
+  const { layer, close } = workingWindow(html`<p>${text}</p><p data-silence hidden>${SILENCE_TEXT}</p>`,
+    stop !== null && html`<div class="sacts"><button type="button" class="btn ghost">إلغاء</button></div>`);
   layer.querySelector('button')?.addEventListener('click', stop);
-  return { tell: (newText) => { layer.querySelector('p').textContent = newText; }, close };
+  const stopListening = listenToSilence(() => { layer.querySelector('[data-silence]').hidden = false; });
+  return {
+    tell: (newText) => { layer.querySelector('p').textContent = newText; },
+    close: () => { stopListening(); close(); },
+  };
 }
 
+let waitedCount = 0;      // how many works tellWhenSilent() waits for now: they share one window
+let closeSilence = null;  // closes that window; null while there is none
+
+// Waits for a long work without such a window: one covers the page only when the server has been silent for long. → what the work gave
+export async function tellWhenSilent(work) {
+  waitedCount += 1;
+  const stopListening = listenToSilence(() => { closeSilence ??= workingWindow(html`<p>${SILENCE_TEXT}</p>`).close; });
+  try {
+    return await work;
+  } finally {
+    stopListening();
+    waitedCount -= 1;
+    if (waitedCount === 0) {
+      closeSilence?.();
+      closeSilence = null;
+    }
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  6. NOTICE
+// ──────────────────────────────────────────────────────────────────────
 export function notice(text, isDelete = false) {
   const root = document.getElementById('notice-root');
   root.innerHTML = html`<div class="qnotice ${isDelete ? 'del' : 'ok'}" role="status"><span class="qn-ic" aria-hidden="true">✓</span>

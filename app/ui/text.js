@@ -102,6 +102,11 @@ export function byName(first, second) {
   return first.name.localeCompare(second.name, 'ar');
 }
 
+// Papers by the number inside their number. e.g. PRD-10000 after PRD-9999, which sorting by letters would turn around
+export function byNumber(first, second) {
+  return first.number.localeCompare(second.number, 'en', { numeric: true });
+}
+
 // Working ones first, stopped ones last; by name in each.
 export function stoppedLast(records) {
   const working = records.filter((record) => record.stopped_at === null).sort(byName);

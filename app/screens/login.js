@@ -16,12 +16,13 @@
 //    7. STOPPED FOR EVERYBODY
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from '../data/connection.js';
+import { forgetLook, lookOfIcon } from '../data/look.js';
 import { canUsePasskey, forgetPasskey, keptPasskey, signWithPasskey } from '../data/passkey.js';
 import { letProgramBack } from '../data/program.js';
 import { cardBrand } from '../ui/brand.js';
 import { html } from '../ui/html.js';
 import { smallIcon } from '../ui/icons.js';
-import { canInstall, installApp } from '../ui/install.js';
+import { canInstall, installApp, isInstalled } from '../ui/install.js';
 import { pinField, textField } from '../ui/parts.js';
 import { cleanText, latinDigits, PIN_MIN_DIGITS, readName, readNewPin } from '../ui/text.js';
 import { explain, notice } from '../ui/windows.js';
@@ -89,17 +90,17 @@ const LOGIN_ANSWERS = {
   program_stopped: 'أوقف المدير البرنامج الآن. لا يمكن الدخول حتى يشغّله من جديد.',
   device_waiting:  'هذا الجهاز جديد، وقد وصل طلبه إلى المدير. ادخل من جديد بعد أن يوافق.',
   device_refused:  'رفض المدير دخول هذا الجهاز. راجع المدير.',
+  install_again:   'مرّ أسبوع بلا دخول من هذه الأيقونة، فلم تعد لك. احذف التطبيق من جهازك، ثم افتح الرابط ونزّله من جديد لتتغير الأيقونة والاسم.',
   wrong_code:      WRONG_CODE,
   code_locked:     TOO_MANY_CODES,
 };
 
 export function loginPage(app) {
   // pin: kept only while the owner looks for the code that lets his new phone in
-  const state = { step: 'login', username: '', pin: '', message: '' };
+  const state = { step: 'login', username: '', pin: '' };
 
-  function moveTo(step, message = '') {
+  function moveTo(step) {
     state.step = step;
-    state.message = message;
     app.pages.redraw();
   }
 
@@ -111,18 +112,23 @@ export function loginPage(app) {
   // whose finger opens the program on this phone, until he types another name
   const shownUsername = () => (state.username === '' ? keptPasskey()?.username ?? '' : state.username);
 
+  // message: that his request was sent
+  const forgotCard = (message) => cardPage({
+    title: 'نسيت رقمي السري', message, submit: 'askNewPin', submitLabel: 'إرسال',
+    text: 'أدخل اسم المستخدم، فيصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا من هذا الجهاز نفسه واختر رقمك الجديد.',
+    fields: usernameField(state.username),
+    links: html`<button type="button" class="linkb" data-act="haveCode">أنا المدير ومعي رمز من بريدي</button>${backLink}`,
+  });
+
   const steps = {
     login: () => cardPage({
-      title: 'تسجيل الدخول', message: state.message, submit: 'logIn', submitLabel: 'دخول',
+      title: 'تسجيل الدخول', submit: 'logIn', submitLabel: 'دخول',
       links: html`${fingerButton('الدخول ببصمة الوجه أو الإصبع')}${loginLinks()}`,
       fields: html`${usernameField(shownUsername())}${pinField({ name: 'pin', label: 'الرقم السري', autocomplete: 'current-password' })}`,
     }),
-    forgot: () => cardPage({
-      title: 'نسيت رقمي السري', message: state.message, submit: 'askNewPin', submitLabel: 'إرسال',
-      text: 'أدخل اسم المستخدم، فيصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا من هذا الجهاز نفسه واختر رقمك الجديد.',
-      fields: usernameField(state.username),
-      links: html`<button type="button" class="linkb" data-act="haveCode">أنا المدير ومعي رمز من بريدي</button>${backLink}`,
-    }),
+    forgot: () => forgotCard(''),
+    waiting: () => forgotCard(REQUEST_SENT),
+    refused: () => cardPage({ title: 'رفض المدير طلبك', submit: 'askAgain', submitLabel: 'إعادة الطلب', links: backLink, fields: '' }),
     choose: () => cardPage({
       title: 'اختر رقمك السري الجديد', message: 'وافق المدير على طلبك.', submit: 'choosePin', submitLabel: 'حفظ ودخول', links: backLink,
       fields: newPinFields(),
@@ -140,6 +146,9 @@ export function loginPage(app) {
 
   // answer: what the connection said to a login
   async function openAfter(answer) {
+    if (answer === 'install_again') {
+      forgetLook();
+    }
     if (answer !== 'ok') {
       throw new ActionError(LOGIN_ANSWERS[answer]);
     }
@@ -147,7 +156,7 @@ export function loginPage(app) {
   }
 
   async function enter(username, pin) {
-    const answer = await app.connection.logIn(username, pin);
+    const answer = await app.connection.logIn(username, pin, lookOfIcon(isInstalled()));
     if (answer === 'code_sent') {
       Object.assign(state, { username, pin });
       moveTo('newPhone');
@@ -157,9 +166,11 @@ export function loginPage(app) {
   }
 
   async function open() {
-    Object.assign(state, { step: 'login', username: '', pin: '', message: '' });
+    Object.assign(state, { step: 'login', username: '', pin: '' });
     await app.open();
   }
+
+  watchForAnswer(app, state, moveTo);
 
   // ── 2.1 Actions ───────────────────────────────────────────────────────
   return {
@@ -186,6 +197,7 @@ export function loginPage(app) {
       },
       letPhoneIn: async (form) => openAfter(await app.connection.letPhoneIn(state.username, state.pin, readCode(form))),
       askNewPin: (form) => askNewPin(app, state, readUsername(form), moveTo),
+      askAgain: () => sendRequest(app, state, moveTo),
       haveCode: () => moveTo('code'),
       recover: async (form) => {
         state.username = readUsername(form);
@@ -254,17 +266,52 @@ const RECOVERY_ANSWERS = {
   locked: TOO_MANY_CODES,
 };
 
-// Sends the request; or, when the owner already answered the last one, shows his answer.
+// the same words for every username, so nobody learns which ones exist
+const REQUEST_SENT = 'وصل طلبك إلى المدير. وإن كنت المدير فسيصل رمز إلى بريدك.';
+
+// What the owner answered to this phone → the card that says so
+const ANSWER_STEPS = { approved: 'choose', refused: 'refused' };
+
+async function sendRequest(app, state, moveTo) {
+  await app.connection.askNewPin(state.username);
+  moveTo('waiting');
+}
+
+// «إرسال». ! The answer to his last request comes first, so after a refusal nothing is sent again until he presses «إعادة الطلب».
+// Sending while it still waits adds no request; it only gives the owner another code once the last one is old.
 async function askNewPin(app, state, username, moveTo) {
   state.username = username;
-  const lastRequest = await app.connection.newPinState(username);
-  if (lastRequest === 'approved') {
-    moveTo('choose');
+  const answer = await app.connection.newPinState(username);
+  if (answer in ANSWER_STEPS) {
+    moveTo(ANSWER_STEPS[answer]);
     return;
   }
-  await app.connection.askNewPin(username);
-  // the same words for every username, so nobody learns which ones exist
-  moveTo('forgot', 'وصل طلبك إلى المدير. بعد موافقته ارجع إلى هنا وأدخل اسم المستخدم نفسه. وإن كنت المدير فسيصل رمز إلى بريدك.');
+  await sendRequest(app, state, moveTo);
+}
+
+const LOOK_EVERY_MS = 15 * 1000;
+
+// While his request waits the answer shows by itself: within seconds, or as soon as he comes back to the page.
+function watchForAnswer(app, state, moveTo) {
+  async function look() {
+    const { step, username } = state;
+    if (step !== 'waiting' || document.hidden) {
+      return;
+    }
+    try {
+      const answer = await app.connection.newPinState(username);
+      const isStillWaiting = state.step === 'waiting' && state.username === username;
+      if (isStillWaiting && answer in ANSWER_STEPS) {
+        moveTo(ANSWER_STEPS[answer]);
+      }
+    } catch (error) {
+      if (!(error instanceof ActionError)) {
+        throw error;
+      }   // without internet: another time
+    }
+  }
+  setInterval(look, LOOK_EVERY_MS);
+  document.addEventListener('visibilitychange', look);
 }
 
 // ──────────────────────────────────────────────────────────────────────

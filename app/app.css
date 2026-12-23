@@ -94,6 +94,9 @@ button.card .cbody{width:100%}
 /* thin words that are pressed: a finger may miss them by a little */
 .crumbs button,.linkb,.wr-name{position:relative}
 .crumbs button::after,.linkb::after,.wr-name::after{content:"";position:absolute;inset:-10px -4px}
+/* the lines of a path are 9px apart: the place of its word ends where the next line begins, and the first word takes the room above it */
+.crumbs button::after{inset-block:-9px}
+.crumbs button:first-child::after{top:-12px}
 
 /* an iPhone enlarges the page under a box whose letters are smaller than this; the hint keeps its own size */
 @media (max-width:700px){

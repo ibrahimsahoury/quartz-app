@@ -2,6 +2,8 @@
 //  📄 app/data/phone-store.js — a small cupboard on this phone for what must survive without internet: deliveries and their photos.
 //  Values go in and out as they are, photos (Blob) too. ! Nothing with a price is put here.
 // ══════════════════════════════════════════════════════════════════════
+import { ActionError } from './connection.js';
+
 const DATABASE = 'quartz-phone';
 const SHELF    = 'kept';
 
@@ -11,12 +13,15 @@ const finished = (request) => new Promise((resolve, reject) => {
 });
 
 let opening = null;
+const openAgainNextTime = () => { opening = null; };
 
 function openStore() {
   if (opening === null) {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(SHELF);
     opening = finished(request);
+    // a full phone may not open it, and an iPhone may close it by itself after a time in the background
+    opening.then((database) => { database.onclose = openAgainNextTime; }, openAgainNextTime);
   }
   return opening;
 }
@@ -26,11 +31,42 @@ async function shelf(mode) {
   return database.transaction(SHELF, mode).objectStore(SHELF);
 }
 
-export const putOnPhone = async (key, value) => finished((await shelf('readwrite')).put(value, key));
-export const readFromPhone = async (key) => finished((await shelf('readonly')).get(key));   // undefined when it is not there
-export const removeFromPhone = async (key) => finished((await shelf('readwrite')).delete(key));
+export const NOT_KEPT = 'not_kept';   // the reason of the error when the phone could not write or delete something
+const NOT_KEPT_TEXT = 'لم يُحفظ على الهاتف، فقد تكون ذاكرته ممتلئة. احذف منه بعض الصور أو الملفات دون أن تغلق البرنامج، ثم حاول مرة أخرى.';
 
-export const removeAllFromPhone = async () => finished((await shelf('readwrite')).clear());
+// ! A full phone accepts what is written and throws it away after that: it is on the phone only when its whole transaction is complete.
+const completed = (transaction) => new Promise((resolve, reject) => {
+  transaction.oncomplete = () => resolve();
+  transaction.onabort = () => reject(transaction.error);   // comes after an error too
+});
+
+async function change(work) {
+  try {
+    const place = await shelf('readwrite');
+    work(place);
+    await completed(place.transaction);
+  } catch (error) {
+    console.error(error);
+    throw new ActionError(NOT_KEPT_TEXT, false, NOT_KEPT);
+  }
+}
+
+export const putOnPhone = (key, value) => change((place) => place.put(value, key));
+export const removeFromPhone = (key) => change((place) => place.delete(key));
+export const removeAllFromPhone = () => change((place) => place.clear());
+
+// For what he does not need now: the work goes on when the phone can't do it. e.g. await ifPossible(removeFromPhone(key))
+export async function ifPossible(changing) {
+  try {
+    await changing;
+  } catch (error) {
+    if (error.reason !== NOT_KEPT) {
+      throw error;
+    }
+  }
+}
+
+export const readFromPhone = async (key) => finished((await shelf('readonly')).get(key));   // undefined when it is not there
 
 // Everything whose key begins so. e.g. 'outbox.' → [value, …]
 export const readAllFromPhone = async (beginning) =>
