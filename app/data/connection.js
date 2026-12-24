@@ -6,7 +6,8 @@
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
-//    connection.isSignedIn() · readAccount(): who is signed in · readRows(source, options) · readRowsOf(source, column, ids, options)
+//    connection.isSignedIn() · readAccount(): who is signed in · readAccountNow(): the same, with the server's moment (memory.js)
+//    connection.readRows(source, options) · readRowsOf(source, column, ids, options)
 //    connection.readYear() · inYear(id): the same connection for a closed year that he looks at; null is the open one
 //    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
 //    connection.readProgramFile(path): a file of the program itself, for the login page
@@ -115,15 +116,28 @@ async function checkMyPin(supabase, storage, pin) {
   }
 }
 
-// Who is signed in, with his permissions. → null when the owner stopped him, or his session was closed
-async function readAccount(supabase, session) {
+// The gate of the database (PostgREST) says so when it knows no function of that name
+const NO_SUCH_FUNCTION = 'PGRST202';
+
+// Who is signed in, with his permissions, and the server's moment in the same answer (supabase/migrations/…2700_account_now.sql).
+// → { account, moment }. account: null when the owner stopped him, or his session was closed. moment: as readMoment() tells it,
+// or null when it did not come.
+// ! A database from before that part has no such door: its my_account is asked then, as the program did before, and no moment comes.
+async function readAccountNow(supabase, session) {
   try {
-    return await askDatabase(supabase, 'my_account', {});
+    const { data, error, status } = await supabase.rpc('account_now', {});
+    if (error?.code === NO_SUCH_FUNCTION) {
+      return { account: await askDatabase(supabase, 'my_account', {}), moment: null };
+    }
+    if (error) {
+      throw databaseError(error, status);
+    }
+    return data;
   } catch (error) {
     if (session.isKept()) {
       throw error;
     }
-    return null;   // Supabase would not renew it, so the question was a stranger's
+    return { account: null, moment: null };   // Supabase would not renew it, so the question was a stranger's
   }
 }
 
@@ -227,12 +241,18 @@ async function readRowsOf(supabase, source, column, ids, { filter = (query) => q
 // ──────────────────────────────────────────────────────────────────────
 // A list that a page changes itself (areas, families, colors, vehicles, supplier_kinds, job_titles), and deleting any definition.
 
+// Every save says the moment of what stands in the page it comes from: the database refuses one from before the last restore or clearing
+// (supabase/migrations/…162600_before_any_restore.sql). moment: undefined when nothing stands in a page → the request, saying it
+const MOMENT_HEADER = 'x-quartz-moment';
+const momentSaid    = (moment) => (moment === undefined ? {} : { [MOMENT_HEADER]: moment });
+const sayingMoment  = (request, moment) => (moment === undefined ? request : request.setHeader(MOMENT_HEADER, moment));
+
 // Adds a row. → its id. ! Sent again because its answer got lost, it goes with the id of the first time, and the database has it already.
-async function addRow(supabase, unanswered, table, values) {
+async function addRow(supabase, unanswered, table, values, moment) {
   const name = `add to ${table}`;
   const sent = await unanswered.identify(name, { ...values, request_id: crypto.randomUUID() });
   await unanswered.sendOnce(name, sent, async () => {
-    const { error, status } = await supabase.from(table).insert({ ...values, id: sent.requestId });
+    const { error, status } = await sayingMoment(supabase.from(table).insert({ ...values, id: sent.requestId }), moment);
     const isThereAlready = error?.code === '23505' && error.message.includes(`"${table}_pkey"`);
     if (error && !isThereAlready) {
       throw databaseError(error, status);
@@ -261,8 +281,9 @@ const CONTENT_HEADER = 'x-quartz-content';
 const NOT_ONE_ROW    = 'PGRST116';   // PostgREST's answer to single()
 
 // Changes or deletes the one row that `request` is about, once. ! single(): when it finds none, the database takes everything back, the number too.
-async function changeOne(supabase, request, table, seen, { number, mark }) {
-  const { error, status } = await request.select('id').setHeader(ONCE_HEADER, number).setHeader(CONTENT_HEADER, mark).single();
+async function changeOne(supabase, request, table, seen, { number, mark }, moment) {
+  const once = request.select('id').setHeader(ONCE_HEADER, number).setHeader(CONTENT_HEADER, mark);
+  const { error, status } = await sayingMoment(once, moment).single();
   if (error?.code === NOT_ONE_ROW) {
     throw await whyNothing(supabase, table, seen);
   }
@@ -272,15 +293,15 @@ async function changeOne(supabase, request, table, seen, { number, mark }) {
 }
 
 // row: { id, version } as he saw it, and what it becomes. The database refuses another version (supabase/migrations/…6500_definitions_as_seen.sql).
-async function changeRow(supabase, doOnce, table, { id, ...values }) {
+async function changeRow(supabase, doOnce, table, { id, ...values }, moment) {
   const { version } = values;
   await doOnce(`change ${table}`, { id, seen_version: version, ...values }, (sent) =>
-    changeOne(supabase, supabase.from(table).update(values).eq('id', id), table, { id, version }, sent));
+    changeOne(supabase, supabase.from(table).update(values).eq('id', id), table, { id, version }, sent, moment));
   return id;
 }
 
-const deleteRow = (supabase, doOnce, table, { id, version }) => doOnce(`delete ${table}`, { id, seen_version: version }, (sent) =>
-  changeOne(supabase, supabase.from(table).delete().eq('id', id).eq('version', version), table, { id, version }, sent));
+const deleteRow = (supabase, doOnce, table, { id, version }, moment) => doOnce(`delete ${table}`, { id, seen_version: version }, (sent) =>
+  changeOne(supabase, supabase.from(table).delete().eq('id', id).eq('version', version), table, { id, version }, sent, moment));
 
 // Runs one database function: it saves everything the action touches, or nothing. → its answer
 async function askDatabase(supabase, name, values, headers = {}) {
@@ -297,11 +318,13 @@ async function askDatabase(supabase, name, values, headers = {}) {
 
 // The same, for the screens. ! What makes something new carries a request_id (crypto.randomUUID()), and a change what he saw (seen_version…). When
 // isOffline comes back it may be saved or not: sending it again, a new thing even from another window, never saves it twice.
-async function runAction(supabase, { unanswered, doOnce }, name, values = {}) {
+// moment: of the page that a save comes from (momentSaid); what only reads says none.
+async function runAction(supabase, { unanswered, doOnce }, name, values = {}, moment = undefined) {
+  const said = momentSaid(moment);
   if (values.request_id === undefined) {
     return isChange(name, values)
-      ? doOnce(name, values, ({ number, mark }) => askDatabase(supabase, name, values, { [ONCE_HEADER]: number, [CONTENT_HEADER]: mark }))
-      : askDatabase(supabase, name, values);
+      ? doOnce(name, values, ({ number, mark }) => askDatabase(supabase, name, values, { [ONCE_HEADER]: number, [CONTENT_HEADER]: mark, ...said }))
+      : askDatabase(supabase, name, values, said);
   }
   const { mark, requestId } = await unanswered.identify(name, values);
   const savedBefore = await unanswered.settle(name, requestId, (otherId) => askDatabase(supabase, 'what_became_of', { for_request_id: otherId }));
@@ -309,7 +332,8 @@ async function runAction(supabase, { unanswered, doOnce }, name, values = {}) {
     throw new ActionError(`محاولتك السابقة حُفظت ولم يصلك ردها: ${savedBefore.join('، ')}. راجعها أولاً، وإن كانت هذه غيرها فاحفظ مرة ثانية.`,
       false, EARLIER_SAVED);
   }
-  return unanswered.sendOnce(name, { mark, requestId }, () => askDatabase(supabase, name, { ...values, request_id: requestId }, { [CONTENT_HEADER]: mark }));
+  const headers = { [CONTENT_HEADER]: mark, ...said };
+  return unanswered.sendOnce(name, { mark, requestId }, () => askDatabase(supabase, name, { ...values, request_id: requestId }, headers));
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -405,9 +429,11 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
       readRows:   (source, options) => readRows(rows, source, options),
       readRowsOf: (source, column, ids, options) => readRowsOf(rows, source, column, ids, options),
       readMoment: () => readMoment(rows),
-      saveRow:    (table, row) => (row.id === undefined ? addRow(rows, once.unanswered, table, row) : changeRow(rows, once.doOnce, table, row)),
-      deleteRow:  (table, record) => deleteRow(rows, once.doOnce, table, record),
-      runAction:  (name, values) => runAction(rows, once, name, values),
+      // moment: what the page of a save says (data/said-moment.js)
+      saveRow:    (table, row, moment) =>
+        (row.id === undefined ? addRow(rows, once.unanswered, table, row, moment) : changeRow(rows, once.doOnce, table, row, moment)),
+      deleteRow:  (table, record, moment) => deleteRow(rows, once.doOnce, table, record, moment),
+      runAction:  (name, values, moment) => runAction(rows, once, name, values, moment),
     };
   }
 
@@ -436,7 +462,8 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     recover:      (username, code, newPin) => forgottenPin('recover', username, { code, new_pin: newPin, device_label: deviceLabel }),
     // did somebody sign in on this phone before, and not sign out? The database still decides if his session is good
     isSignedIn:   () => session.isKept(),
-    readAccount:  () => readAccount(supabase, session),
+    readAccount:  async () => (await readAccountNow(supabase, session)).account,
+    readAccountNow: () => readAccountNow(supabase, session),
     ...rowsOfYear(null),
     inYear:       (yearId) => ({ ...connection, ...rowsOfYear(yearId) }),
     whatBecameOf: (name, requestId) => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id })),

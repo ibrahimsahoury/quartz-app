@@ -37,7 +37,9 @@ export const SAVED_BEFORE = 'QZ001';
 export const SENT_OUT     = 'PT401';
 // The same change came before, and was done: its answer got lost (…1700_done_once.sql). done-once.js takes it for a yes.
 export const DONE_BEFORE  = 'QZ002';
-const OWN_CODES = [SAVED_BEFORE, SENT_OUT, DONE_BEFORE];
+// What he saves comes from a page of before a restore or a clearing (…2600_before_any_restore.sql): its sentence is shown as the database wrote it.
+export const BEFORE_RESTORE = 'QZ003';
+const OWN_CODES = [SAVED_BEFORE, SENT_OUT, DONE_BEFORE, BEFORE_RESTORE];
 // Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
 export const EARLIER_SAVED = 'earlier_saved';
 // Others save all the time, so nobody can tell whether the answers belong together (memory.js). It passes, like an internet that is gone.

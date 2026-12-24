@@ -18,72 +18,23 @@
 //  read ends so (whileWanted in errors.js); what was sent to be saved goes on, and he is told.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
-//    1. QUESTIONS
-//    2. THE ANSWERS
-//    3. ARE THEY TRUE?
-//    4. THE CONNECTION OF A PAGE
+//    1. THE ANSWERS
+//    2. ARE THEY TRUE?
+//    3. THE CONNECTION OF A PAGE
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
 import { ActionError, stillChanging, whileWanted } from './errors.js';
+import { questionOf, READING } from './questions.js';
+import { createSaidMoments, momentOf } from './said-moment.js';
+import { endsInThisTurn, nextTurn } from './turns.js';
 
 // ──────────────────────────────────────────────────────────────────────
-//  1. QUESTIONS
-// ──────────────────────────────────────────────────────────────────────
-// The database functions that only read. ! Any other one counts as a save: what was read before it is read anew before it is shown.
-const READING = ['customer_balances', 'customer_money', 'definition_uses', 'has_movements', 'home_numbers', 'iron_summary', 'my_notifications',
-  'raw_item_prices', 'raw_pool', 'restore_number', 'stock_report', 'stop_refusal', 'supplier_balances', 'year_blockers'];
-
-// What a filter asks for. e.g. (query) => query.eq('id', 5).is('closed_at', null) → [['eq', 'id', 5], ['is', 'closed_at', null]]
-function callsOf(filter) {
-  const calls = [];
-  // stands in for Supabase's query: whatever is called on it is written down
-  const writer = new Proxy({}, {
-    get: (_query, verb) => (...values) => {
-      calls.push([verb, ...values]);
-      return writer;
-    },
-  });
-  filter(writer);
-  return calls;
-}
-
-// One text for one question, the same every time it is asked. of: what readRowsOf() adds, the column and its ids
-const questionOf = (yearId, source, { columns, orderBy, filter = () => {} } = {}, ...of) =>
-  JSON.stringify([yearId, source, columns, orderBy, callsOf(filter), ...of]);
-
-// ──────────────────────────────────────────────────────────────────────
-//  2. THE ANSWERS
+//  1. THE ANSWERS
 // ──────────────────────────────────────────────────────────────────────
 const MAX_AGE_MS       = 60 * 60 * 1000;     // what is older is read anew before it is shown
 const MAX_LETTERS      = 20 * 1000 * 1000;   // of all answers together: then the one that was used longest ago goes
 const PHOTO_ADDRESS_MS = 50 * 60 * 1000;     // the address of a photo works for an hour (connection.js)
 const MOST_TRIES       = 5;
-const TURN_STEPS       = 10000;              // waits of one turn of the program; a load from what is kept takes some dozens (endsInThisTurn)
-
-// → a promise that ends when a new turn of the program begins: nothing that was under way is in the middle of its steps then.
-// ! Not a timer: a check may hold the clock.
-function nextTurn() {
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      port1.close();
-      resolve();
-    };
-    port2.postMessage(null);
-  });
-}
-
-// → did it end without leaving this turn of the program? It did when it waited for nothing outside (no server, no clock, no other reading):
-// then no answer of the server and no press of his came in between. e.g. a load whose answers are all kept → true; one that asks → false
-async function endsInThisTurn(promise) {
-  let isEnded = false;
-  const mark = () => { isEnded = true; };
-  promise.then(mark, mark);
-  for (let step = 0; step < TURN_STEPS && !isEnded; step += 1) {
-    await null;
-  }
-  return isEnded;
-}
 
 // The same limit for what stands on an open page, and for a file, while the server can't be asked. readAt: of a reading (readingOf)
 export const isTooOld = (readAt) => !isYoung(readAt, MAX_AGE_MS);
@@ -189,17 +140,38 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   }
 
   // ────────────────────────────────────────────────────────────────────
-  //  3. ARE THEY TRUE?
+  //  2. ARE THEY TRUE?
   // ────────────────────────────────────────────────────────────────────
   // When the program opens, and after a save, nobody knows the moment. ! What is asked before it is known would be asked for twice, because nobody
   // could tell since when it is true: so every reading waits for it (finish).
   function learnMoment() {
-    learning = programConnection.readMoment().then((told) => { moment = told; }, (error) => {
+    const takeMoment = momentQuestion();
+    learning = programConnection.readMoment().then(takeMoment, (error) => {
       if (!(error instanceof ActionError)) {   // without internet the reading finds that out by itself
         throw error;
       }
     });
     return learning;
+  }
+
+  // The moment comes with three questions: after his save (learnMoment), with the account, which is asked every 20 seconds and with
+  // every page (main.js), and when a page is compared (isOther). Their answers may come in another order than they were asked in.
+  let momentQuestions = 0;   // how many of them were sent
+  let momentFrom = 0;        // the number of the one that told `moment`
+
+  // Called BEFORE such a question is sent. → the function that takes its answer (the moment, or null when none came with it): that
+  // moment is the known one from then on, unless a question that was sent LATER has told one already. That one is taken for the newer,
+  // and this one is dropped: an answer that comes late puts no older moment over a newer one.
+  // ! Dropping is safe, also when the dropped one was read later after all (two questions on their way at once): every moment that was
+  //   read before a question is asked may label its answer, and an older one only costs a second round.
+  function momentQuestion() {
+    momentQuestions += 1;
+    const number = momentQuestions;
+    return (told) => {
+      if (told !== null && number > momentFrom) {
+        [moment, momentFrom] = [told, number];
+      }
+    };
   }
 
   const isStillTrue = ({ moment: itsMoment }) => itsMoment === moment;
@@ -230,7 +202,8 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       if (await isAnsweredOtherwise(used)) {
         return true;
       }
-      moment = await programConnection.readMoment();
+      const takeMoment = momentQuestion();   // ! the known one is then this one or one that was asked for later: read after these answers came
+      takeMoment(await programConnection.readMoment());
       if ([...used.values()].every(({ answer }) => isStillTrue(answer))) {
         used.forEach(({ answer }) => answer.trueAt.add(moment));
         return false;
@@ -249,7 +222,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   }
 
   // ────────────────────────────────────────────────────────────────────
-  //  4. THE CONNECTION OF A PAGE
+  //  3. THE CONNECTION OF A PAGE
   // ────────────────────────────────────────────────────────────────────
   const isSinceHisSave = ({ step }) => step > savedAtStep;
   const isAny          = () => true;
@@ -279,9 +252,13 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     };
   }
 
+  // What a save says of the page it comes from, and what an open window holds back (said-moment.js)
+  const saidMoments = createSaidMoments(() => moment);
+
   // The same connection, whose questions are answered by answerTo(question, askServer). yearId: the closed year he looks at, or null
   function connectionThrough(connection, yearId, answerTo) {
-    const saveAction = saving(connection.runAction);
+    const said = () => saidMoments.saidThrough(connection);
+    const saveAction = saving((name, values) => connection.runAction(name, values, said()));
     return {
       ...connection,
       readRows:   (source, options) => answerTo(questionOf(yearId, source, options), () => connection.readRows(source, options)),
@@ -289,8 +266,8 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         answerTo(questionOf(yearId, source, options, column, ids), () => connection.readRowsOf(source, column, ids, options)),
       readYear:   () => answerTo(JSON.stringify([yearId, 'year']), connection.readYear),
       photoAddresses: addressesOf,
-      saveRow:    saving(connection.saveRow),
-      deleteRow:  saving(connection.deleteRow),
+      saveRow:    saving((table, row) => connection.saveRow(table, row, said())),
+      deleteRow:  saving((table, record) => connection.deleteRow(table, record, said())),
       runAction: (name, values) => (READING.includes(name)
         ? answerTo(JSON.stringify([yearId, name, values]), () => connection.runAction(name, values))
         : saveAction(name, values)),
@@ -453,6 +430,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       const oldest = (name, latest) => Math.min(latest, ...[...used.values()].map(({ answer }) => answer[name]));
       const its = {
         used, step: oldest('step', steps), timesForgotten: oldest('timesForgotten', timesForgotten), readAt: since ?? oldest('askedAt', now()),
+        said: momentOf(used),   // what a save from the page says, once this stands in it
       };
 
       async function isOtherNow() {
@@ -460,11 +438,13 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         const isChanged = await isOther(used);
         if (!isChanged) {
           Object.assign(its, { readAt: askedAt, step });
+          saidMoments.compared(its, momentOf(used));
         }
         return isChanged;
       }
 
       function take() {
+        saidMoments.taken(connection, its, shown);
         shown = its;
         put?.();
       }
@@ -506,7 +486,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     return pageConnection;
   }
 
-  return { connectionFor, forget, learnMoment };
+  return { connectionFor, forget, learnMoment, momentQuestion, hold: saidMoments.hold, release: saidMoments.release };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════
