@@ -21,6 +21,7 @@
 import { isYoung } from '../data/age.js';
 import { ActionError, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
 import { isTooOld } from '../data/memory.js';
+import { followAddress, isOnOwnEntry, keptState, leaveOwnEntry, ownStepLanding } from './address.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
 import { watchFinger } from './finger.js';
@@ -423,6 +424,41 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   const comeBack = () => keepTrue(COMPARE_BACK_MS);
 
   const openAddress = () => location.hash.slice(1);
+  // The address of the page that stands here. ! Not always the one in the address bar: under an open window that one may change from outside.
+  const shownAddress = () => (opened === null ? openAddress() : opened.address);
+  // The program's own move to another page.
+  // ! It shows the page itself, and doesn't wait for the address to tell: a move of the program is never taken for one from outside.
+  function goTo(address) {
+    const landing = ownStepLanding();
+    if (landing !== null) {   // the last window was just closed and the program steps off its own entry (ui/address.js):
+      landing.then(() => goTo(address));   // the page goes where that step lands, a few milliseconds later
+      return;
+    }
+    if (shownAddress() !== address && isOnOwnEntry()) {
+      history.replaceState(null, '', `#${address}`);   // under a window on the program's own entry: the page takes that entry's place
+    } else if (shownAddress() !== address) {
+      location.hash = address;
+    }
+    show(address);
+  }
+
+  // The page of this address takes the place of the entry he stands on. → a promise: the page is shown
+  function showInstead(address) {
+    history.replaceState(keptState(), '', `#${address}`);
+    return show(address);
+  }
+
+  // Goes on to another address in place of this one, so the phone's back button doesn't come here again. → a promise: the page is shown
+  // ! Where nothing has to be waited for, the page takes its place in the caller's own turn, as ever: whoever goes on in his next line
+  //   (the bell over his first page, main.js) finds that page there. Only on the program's own entry, or while the program steps off it,
+  //   that step comes first (ui/address.js): otherwise the entry under it would keep this page's address.
+  function goInstead(address) {
+    if (ownStepLanding() === null && !isOnOwnEntry()) {
+      return showInstead(address);
+    }
+    return leaveOwnEntry().then(() => showInstead(address));
+  }
+
   const pages = {
     current: null,
     // He may go to another page while something works. → a function: is he still where he was now? Not when he left and came back.
@@ -443,34 +479,27 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
         }
       }
     },
+    shownAddress,
     // Reads the page's data again and draws it.
-    refresh: () => show(openAddress()),
+    refresh: () => show(shownAddress()),
     // The same after something that he saved himself: what he presses meanwhile goes on, though the page changes (ui/pressed.js).
-    showSaved: () => show(openAddress(), { isAfterHisSave: true }),
+    showSaved: () => show(shownAddress(), { isAfterHisSave: true }),
+    // The address changed from outside (a tab, the phone's back button): its page is shown (ui/address.js).
+    follow: () => show(openAddress()),
     // Draws it again from what was read before.
     redraw,
     lookAgain,
     makeSure,
     // Called every few seconds (main.js).
     keepTrue: () => keepTrue(COMPARE_OPEN_MS),
-    goTo: (address) => {
-      if (openAddress() === address) {
-        show(address);
-      } else {
-        location.hash = address;
-      }
-    },
-    // Goes on to another address in place of this one, so the phone's back button doesn't come here again.
-    goInstead: (address) => {
-      history.replaceState(null, '', `#${address}`);
-      return show(address);
-    },
+    goTo,
+    goInstead,
   };
   const noteWriting = () => { wroteAt = Date.now(); };
   view.addEventListener('focusin', noteWriting);
   view.addEventListener('input', noteWriting);
   listenToTaps(view, pages, { isSure, untilSure });
-  window.addEventListener('hashchange', pages.refresh);
+  followAddress({ pages, shownAddress, openAddress });
   document.addEventListener('visibilitychange', comeBack);
   window.addEventListener('focus', comeBack);
   return pages;

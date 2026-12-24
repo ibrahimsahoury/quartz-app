@@ -89,6 +89,20 @@ export const untilWindowsClose = (longestMs) => new Promise((resolve) => {
 // → a promise: no window is left on the screen (he closed the last one, or the program took them all away).
 const untilNoWindowIsLeft = () => new Promise((resolve) => { document.addEventListener(CLOSED, resolve, { once: true }); });
 
+// work() runs every time the last window is closed.
+export const whenWindowsClose = (work) => document.addEventListener(CLOSED, work);
+
+// work() runs with every window that opens.
+export const whenWindowOpens = (work) => document.addEventListener(OPENED, work);
+
+// The window on top shakes, as at a tap outside it: something was refused while it is open.
+export function shakeTopWindow() {
+  const top = document.getElementById('modal-root').lastElementChild;
+  if (top !== null) {
+    shake(top.firstElementChild);
+  }
+}
+
 export function closeAllWindows() {
   const root = document.getElementById('modal-root');
   root.replaceChildren();
@@ -209,13 +223,14 @@ async function runInForm(form, work) {
   }
 }
 
-// While a form is being sent nobody changes what is in it: that would not be saved, and go away with the form without a word. ! Only when the work
-// goes on after this moment: a check that refuses at once leaves the cursor and the keyboard as they are. → a function that lets the form go
+// While a form is being sent nobody changes what is in it: that would not be saved, and go away with the form without a word. ! It is locked in
+// the very turn in which it is sent: a turn later his next letters are in it already, when the phone is busy. A check that refuses at once
+// lets it go in the same turn, before the screen is drawn again, so the cursor and the keyboard stay as they are; where a browser takes
+// the cursor off a locked form at once, it is put back. → a function that lets the form go
 function holdForm(form) {
   const cursorIn = form.contains(document.activeElement) ? document.activeElement : null;
-  const holding = setTimeout(() => { form.inert = true; }, 0);
+  form.inert = true;
   return () => {
-    clearTimeout(holding);
     form.inert = false;
     if (document.activeElement === document.body) {
       cursorIn?.focus({ preventScroll: true });

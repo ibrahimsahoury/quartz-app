@@ -14,14 +14,13 @@ const LIST_KEY  = 'quartz.unanswered';
 const SAME_MS   = 15 * 60 * 1000;            // not longer: the same amount from the same customer tomorrow is another payment
 const FORGET_MS = 7 * 24 * 60 * 60 * 1000;   // he has looked at it since then
 
-// A payment that took no new money has no voucher: it came out of a balance in favour of whoever pays, or closed what was paid before.
+// A payment that took no new money has no voucher: it came out of a balance in favour of whoever pays.
 // e.g. «تسديد 40 د.أ من رصيده على الفاتورة INV-0001»
 function paymentName(voucher, fromBalance, { voucher_number: number, used_credit: usedCredit, papers = [] }) {
   if (number !== null) {
     return `${voucher} رقم ${number}`;
   }
-  const paid = usedCredit > 0 ? `تسديد ${usedCredit} د.أ ${fromBalance} على` : 'إغلاق';
-  return `${paid} ${papers.join(' و')}`;
+  return `تسديد ${usedCredit} د.أ ${fromBalance} على ${papers.join(' و')}`;
 }
 
 // What can be saved twice by mistake, as he reads it when it was. Anything else is refused the second time by itself: an order is loaded once.
@@ -74,6 +73,8 @@ export function createUnanswered(storage, now = Date.now) {
     // What became of ONE sending, asked for itself: a draft of which nothing is left can't be sent again, so nothing else would ever ask.
     // → { was: 'saved', 'nothing' or 'unknown' (see public.what_became_of), name: how he reads what was saved, or null }
     // e.g. { was: 'saved', name: 'طلب المبيعات رقم 12' }. What is told here is not told a second time by settle().
+    // ! Asking claims the request for good (public.what_became_of writes its line): one that was not saved yet never will be. So it is
+    //   asked only for a sending that can never go again: the pages decide that with isAskedAbout() of screens/draft-lines.js.
     async askAbout(name, requestId, askWhatBecameOf) {
       const { was, answer } = await askWhatBecameOf(requestId);
       if (was !== 'unknown') {

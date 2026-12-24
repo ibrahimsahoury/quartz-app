@@ -13,6 +13,7 @@ import { phoneMemory } from './data/phone-memory.js';
 import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
 import { connectThisPhone } from './data/this-phone.js';
 import { loginPage, setupPage, stoppedPage } from './screens/login.js';
+import { leaveOwnEntry } from './ui/address.js';
 import { showBrand } from './ui/brand.js';
 import { isInstalled, prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
@@ -105,6 +106,7 @@ const openingPage = {
       }
     }
     await navigator.serviceWorker.ready;   // it gives the program its files
+    await leaveOwnEntry();                 // the program takes the place of the entry that this page was opened on (ui/address.js)
     location.replace(PROGRAM_PAGE);
     await new Promise(() => {});   // nothing more to draw here
   },
@@ -161,6 +163,7 @@ const lookPage = {
     const look = found?.look ?? null;
     if (look !== lookOfPage) {
       const rightPage = look === null ? HOME : lookFile(look);   // the page of the link has no name, so nothing wrong is installed from it
+      await leaveOwnEntry();   // after a reload on the program's own entry (ui/address.js)
       location.replace(`${rightPage}${location.hash}`);
       await new Promise(() => {});   // nothing more to draw here
     }

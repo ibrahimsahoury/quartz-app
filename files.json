@@ -23,6 +23,7 @@
  "app/data/unanswered.js",
  "app/entry.js",
  "app/screens/login.js",
+ "app/ui/address.js",
  "app/ui/brand.js",
  "app/ui/card-heights.js",
  "app/ui/counts.js",
