@@ -343,9 +343,10 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   function pageAt(address, { page, connection = READS_BY_ITSELF, isTyped }, before = EMPTY) {
     const [, recordId] = address.split('/');
     const one = { ...before, address, page, connection, isCompared: connection !== READS_BY_ITSELF && !isTyped, doubts: 0, settled: null };
-    one.load = async () => {
+    // bound: the connection of this load alone (memory.js), or undefined for a page that reads by itself
+    one.load = async (bound) => {
       const day = todayText();
-      const take = await page.load?.(recordId);
+      const take = await page.load?.(recordId, bound);
       return () => {
         one.day = day;
         take?.();

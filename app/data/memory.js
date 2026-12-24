@@ -31,7 +31,7 @@ import { ActionError, stillChanging, whileWanted } from './errors.js';
 // ──────────────────────────────────────────────────────────────────────
 // The database functions that only read. ! Any other one counts as a save: what was read before it is read anew before it is shown.
 const READING = ['customer_balances', 'customer_money', 'definition_uses', 'has_movements', 'home_numbers', 'iron_summary', 'my_notifications',
-  'raw_item_prices', 'raw_pool', 'stock_report', 'stop_refusal', 'supplier_balances', 'year_blockers'];
+  'raw_item_prices', 'raw_pool', 'restore_number', 'stock_report', 'stop_refusal', 'supplier_balances', 'year_blockers'];
 
 // What a filter asks for. e.g. (query) => query.eq('id', 5).is('closed_at', null) → [['eq', 'id', 5], ['is', 'closed_at', null]]
 function callsOf(filter) {
@@ -255,9 +255,10 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   const isAny          = () => true;
 
   // How load() or a window gets its answers: { find(question): what the phone knows, or undefined, accepts(asked): is one that is on its way good
-  // enough?, mayAsk: may the server be asked for the others?, used: what it was answered, as in isOther() }
-  const asking  = (accepts) => ({ find: (question) => find(question, accepts), accepts, mayAsk: true, used: new Map() });
-  const knowing = (findIn) => ({ find: findIn, accepts: () => false, mayAsk: false, used: new Map() });
+  // enough?, mayAsk: may the server be asked for the others?, used: what it was answered, as in isOther(),
+  // isEnded: what read through it has ended (finish), so nothing more may be asked through it (boundTo) }
+  const asking  = (accepts) => ({ find: (question) => find(question, accepts), accepts, mayAsk: true, used: new Map(), isEnded: false });
+  const knowing = (findIn) => ({ find: findIn, accepts: () => false, mayAsk: false, used: new Map(), isEnded: false });
 
   // Marks when something was saved, before and after: a page may have been opened while it was on its way.
   function saving(save) {
@@ -324,6 +325,8 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         throw failure;
       }
       return { used: reading.used, failure };
+    } finally {
+      reading.isEnded = true;
     }
   }
 
@@ -355,6 +358,28 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     const answerTo = (question, askServer) => (opening === null
       ? whileHere(async () => JSON.parse((await ask(question, askServer)).text)) : answerIn(opening, question, askServer));
 
+    // The connection that a load is given: what it asks through it is answered, and compared, by that load's own reading, whoever stands in
+    // `opening` by then. ! Only a load that reads through it has that; one that reads through the page's connection is answered as before
+    // (answerTo). When every page reads through it, `opening` and the turn of runKept() go away (docs/database.md).
+    // ! It must not outlive its load: what a button or a window asks later goes through the page's connection. A screen that kept this one
+    // would ask a reading that nobody compares any more (and, for a kept one, read "not kept" on his screen): so it is refused, loudly.
+    function boundTo(reading) {
+      const endedError = (asked) => new Error(`asked after its load ended: ${asked}`);
+      const answer = (question, askServer) => (reading.isEnded ? Promise.reject(endedError(question)) : answerIn(reading, question, askServer));
+      const bound = connectionThrough(connection, yearId, answer);
+      bound.atOneMoment = (part) => part(bound);
+      bound.photoAddresses = async (paths) => {
+        if (reading.isEnded) {
+          throw endedError('the address of a photo');
+        }
+        if (!reading.mayAsk && !paths.every(isAddressKnown)) {
+          throw new Error('not kept: the address of a photo');
+        }
+        return addressesOf(paths);
+      };
+      return bound;
+    }
+
     // A load that asks the server. A question of load() is answered by the reading that stands in `opening`, and every page object has a
     // connection of its own (makePage() in main.js; the read-ahead makes a page of its own for each page it reads): so no page is answered
     // by another, and none waits for another.
@@ -367,7 +392,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     async function runLoad(load, reading) {
       opening = reading;
       try {
-        return await finish(reading, load);
+        return await finish(reading, () => load(boundTo(reading)));
       } finally {
         if (opening === reading) {   // a newer load of the page may stand there by now
           opening = null;
@@ -385,7 +410,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       await nextTurn();
       const asker = opening;
       opening = reading;
-      const run = finish(reading, load);
+      const run = finish(reading, () => load(boundTo(reading)));
       const isEnded = await endsInThisTurn(run);
       if (opening === reading) {   // as in runLoad(): what stands there by now is not this load's to take away
         opening = asker;

@@ -71,6 +71,17 @@ export function createUnanswered(storage, now = Date.now) {
       return known.filter(({ was }) => was === 'saved').map(({ answer }) => NAMES[name](answer));
     },
 
+    // What became of ONE sending, asked for itself: a draft of which nothing is left can't be sent again, so nothing else would ever ask.
+    // → { was: 'saved', 'nothing' or 'unknown' (see public.what_became_of), name: how he reads what was saved, or null }
+    // e.g. { was: 'saved', name: 'طلب المبيعات رقم 12' }. What is told here is not told a second time by settle().
+    async askAbout(name, requestId, askWhatBecameOf) {
+      const { was, answer } = await askWhatBecameOf(requestId);
+      if (was !== 'unknown') {
+        writeWithout([requestId]);
+      }
+      return { was, name: was === 'saved' ? NAMES[name](answer) : null };
+    },
+
     // Sends it with send(). It stays written down until an answer comes: after that the next one like it is another one.
     async sendOnce(name, { mark, requestId }, send) {
       writeWithout([requestId], [{ name, mark, requestId, sentAt: now() }]);

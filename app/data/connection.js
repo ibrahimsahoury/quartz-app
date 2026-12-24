@@ -14,6 +14,7 @@
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
 //    connection.runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
+//    connection.whatBecameOf(name, requestId): of one sending that got no answer → { was, name } (unanswered.js, askAbout)
 //  Every failure is an ActionError whose message can be shown to the employee as it is (errors.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
@@ -438,6 +439,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     readAccount:  () => readAccount(supabase, session),
     ...rowsOfYear(null),
     inYear:       (yearId) => ({ ...connection, ...rowsOfYear(yearId) }),
+    whatBecameOf: (name, requestId) => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id })),
     uploadPhoto:  (folder, blob) => uploadPhoto(supabase, folder, blob),
     photoAddresses: (paths) => photoAddresses(supabase, paths),
     askAssistant: (question) => askServer(supabase, 'assistant', question).then(({ answer }) => answer),
