@@ -59,9 +59,10 @@ export function amountText(amount) {
   return IN_ENGLISH.format(amount === 0 ? 0 : amount);
 }
 
-// To the fils, so 3 × 1.35 is 4.05 and not 4.050000000000001
+// To the fils, so 3 × 1.35 is 4.05 and not 4.050000000000001. A weight in kilos too: to the gram.
 const FILS_IN_DINAR = 1000;
-export const roundAmount = (amount) => Math.round(amount * FILS_IN_DINAR) / FILS_IN_DINAR;
+const wholeFils = (amount) => Math.round(amount * FILS_IN_DINAR);
+export const roundAmount = (amount) => wholeFils(amount) / FILS_IN_DINAR;
 
 // An amount, to the fils, or null when it is no number (yet). ! Never made to fit: 0.5005 would be 0.500 here and 0.501 in the database.
 // e.g. '1,500' → 1500, '٢٫٥' → 2.5, '.5' → 0.5, '' or '1,5' or '1.2345' → null
@@ -72,10 +73,11 @@ export function amountOrNull(text) {
 }
 // The same while he is typing: what is no number yet counts as nothing. e.g. '1,200' → 1200, '5x' → 0
 export const typedAmount = (text) => amountOrNull(text) ?? 0;
-export const sumOf = (rows, amountIn) => roundAmount(rows.reduce((sum, row) => sum + amountIn(row), 0));
+// ! Added up as whole fils: a computer holds most amounts only nearly (0.1), and over hundreds of large invoices what is missing grows to a fils.
+export const sumOf = (rows, amountIn) => rows.reduce((sum, row) => sum + wholeFils(amountIn(row)), 0) / FILS_IN_DINAR;
 
 // A BigInt, because an amount × a big one is longer than a usual number holds exactly.
-const filsOf = (amount) => BigInt(Math.round(amount * FILS_IN_DINAR));
+const filsOf = (amount) => BigInt(wholeFils(amount));
 
 // An amount spread over parts by their values, in whole fils: what a share has under a fils is cut off, and the fils that are left go one
 // each to the parts that lost the most. So no share is below zero or more than its part, and together they are the amount. Parts worth nothing get 0.

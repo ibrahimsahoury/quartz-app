@@ -41,12 +41,16 @@ export function html(texts, ...values) {
 // → the same text with each of them whole and left to right; anything that is not a text comes back as it is.
 // e.g. «فاتورة INV-0001 بتاريخ 2026-12-23», «لوحة 12-34567»
 const WITH_HYPHENS = /([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)/;
+const MOST_WHOLE_LETTERS = 24;   // all of them are shorter. A longer one, a reference that somebody pasted, goes on in the next line: nothing of it is cut
+
+const lookOf = (piece) => (piece.length > MOST_WHOLE_LETTERS ? 'long' : 'whole');   // in app.css
+
 export function wholeNumbers(content) {
   if (typeof content !== 'string') {
     return content;
   }
   const pieces = content.split(WITH_HYPHENS);   // every second piece is one of them
-  return html`${pieces.map((piece, index) => (index % 2 === 0 ? piece : html`<bdi dir="ltr" class="whole">${piece}</bdi>`))}`;
+  return html`${pieces.map((piece, index) => (index % 2 === 0 ? piece : html`<bdi dir="ltr" class="${lookOf(piece)}">${piece}</bdi>`))}`;
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

@@ -26,7 +26,7 @@ export const REASONS = {
   42501: { reason: 'not_allowed', text: 'ليست لديك صلاحية لهذا الإجراء.' },
   25006: { reason: 'looking',     text: 'هذه السنة مغلقة، وهي للاطلاع فقط.' },
   '40P01': { reason: 'at_once',   text: 'حفظ جهاز آخر على الورقة نفسها في اللحظة نفسها. حاول مرة أخرى.' },
-  22003: { reason: 'too_large',   text: 'المجموع أكبر مما يتّسع له البرنامج. راجع الكميات والأسعار.' },
+  22003: { reason: 'too_large',   text: 'الرقم أكبر مما يتّسع له البرنامج. راجع الأرقام المُدخلة.' },
 };
 // The other side of 23503: what he saves points at something that another phone deleted meanwhile, e.g. a customer's governorate
 const CHOSEN_GONE = { reason: 'chosen_gone', text: 'شيء مما اخترته حُذف من جهاز آخر. أغلق النافذة ثم افتحها واختر من جديد.' };
@@ -40,14 +40,18 @@ export const DONE_BEFORE  = 'QZ002';
 const OWN_CODES = [SAVED_BEFORE, SENT_OUT, DONE_BEFORE];
 // Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
 export const EARLIER_SAVED = 'earlier_saved';
+// Others save all the time, so nobody can tell whether the answers belong together (memory.js). It passes, like an internet that is gone.
+export const CHANGING = 'changing';
+// He went on to something else while what he had pressed was still being read: it ends there, and nobody is told (whileWanted below).
+export const LEFT = 'left';
 
 // ──────────────────────────────────────────────────────────────────────
 //  2. THE ERROR OF A SCREEN
 // ──────────────────────────────────────────────────────────────────────
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
-  // reason: 'duplicate', 'in_use', 'chosen_gone', 'not_allowed', 'looking', 'at_once', 'too_large', SAVED_BEFORE, SENT_OUT, EARLIER_SAVED, NOT_KEPT
-  // (phone-store.js) or ''
+  // reason: 'duplicate', 'in_use', 'chosen_gone', 'not_allowed', 'looking', 'at_once', 'too_large', SAVED_BEFORE, SENT_OUT, EARLIER_SAVED, CHANGING,
+  // LEFT, NOT_KEPT (phone-store.js) or ''
   constructor(message, isOffline = false, reason = '') {
     super(message);
     this.isOffline = isOffline;
@@ -55,13 +59,50 @@ export class ActionError extends Error {
   }
 }
 
+export const stillChanging = () => new ActionError('تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.', false, CHANGING);
+
 // What failed, told with show(text). Anything but an ActionError is a mistake in the program: he reads that it did not work, and it is
 // thrown on, so it stays visible among the browser's errors.
 export function tellFailure(error, show) {
+  if (error.reason === LEFT) {
+    return;
+  }
   const isBug = !(error instanceof ActionError);
   show(isBug ? BUG_TEXT : error.message);
   if (isBug) {
     throw error;
+  }
+}
+
+// What he pressed ends without a word when it is for nobody any more: neither what was read nor what failed comes up over something else.
+// isWanted(): is it still wanted? It is asked when the answer is there. → what read() gave
+export async function whileWanted(isWanted, read) {
+  try {
+    const result = await read();
+    if (isWanted()) {
+      return result;
+    }
+  } catch (error) {
+    if (isWanted() || !(error instanceof ActionError)) {
+      throw error;
+    }
+  }
+  throw new ActionError('', false, LEFT);
+}
+
+// The server refused what he saved, so he goes on with what is true now: readAnew() reads that. → what it gave, or undefined when nothing was read.
+// ! He reads the refusal itself also when the new numbers don't come: the older ones stay before him then, and the database refuses them again.
+export async function readAfterRefusal(refusal, readAnew) {
+  if (refusal.isOffline) {   // no answer came, so nothing is known to be old
+    return undefined;
+  }
+  try {
+    return await readAnew();
+  } catch (error) {
+    if (!(error instanceof ActionError)) {
+      throw error;
+    }
+    return undefined;
   }
 }
 
@@ -92,12 +133,23 @@ export function readableError(error, status, unknownText = BUG_TEXT) {
   return new ActionError(unknownText);
 }
 
-// The database signs everything that it refuses with a code of five letters and digits, or PGRST and a number. e.g. 'P0001', '23505', 'PGRST301'
-// Not one of these: a page or a few words of something on the way (a gate's own code is e.g. the number 500), and the two codes of a server that
-// stopped in the middle of the work, 57P… and 40003.
-const DATABASE_CODE = /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/;
-const STOPPED_CODE  = /^(?:57P..|40003)$/;
-const isRefusedByDatabase = ({ code }) => typeof code === 'string' && DATABASE_CODE.test(code) && !STOPPED_CODE.test(code);
+// The database's gate (PostgREST) writes every refusal with these four parts, also the empty ones. Something on the way writes its own words.
+const REFUSAL_PARTS = ['code', 'message', 'details', 'hint'];
+// The first two letters of the database's codes tell the kind of refusal (PostgreSQL's appendix A; QZ and PT are this program's own), and each
+// kind here undoes the whole work. ! Any other kind proves nothing: 08 is a connection that was cut, maybe after the work was done.
+const REFUSAL_KINDS = ['0A', '21', '22', '23', '25', '26', '28', '2B', '2D', '2F', '34', '38', '39', '3B', '3D', '3F', '40', '42', '44', '53', '54', '55', '57',
+  '58', 'F0', 'HV', 'P0', 'QZ', 'PT', 'XX'];
+const GATE_CODE    = /^PGRST[0-9]{3}$/;         // the gate itself refused, e.g. a name that the database doesn't know
+const STOPPED_CODE = /^(?:57P..|40003)$/;       // the database stopped in the middle of the work
+
+function isRefusedByDatabase(error) {
+  if (!REFUSAL_PARTS.every((part) => part in error)) {
+    return false;
+  }
+  const code = String(error.code);
+  const isKnownKind = code.length === 5 && REFUSAL_KINDS.includes(code.slice(0, 2)) && !STOPPED_CODE.test(code);
+  return isKnownKind || GATE_CODE.test(code);
+}
 
 // The same, for what the database was asked. ! Only its own refusal proves that nothing was saved. After any other error what he sent may be
 // saved, so it is sent again as it was.

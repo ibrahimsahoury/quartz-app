@@ -14,6 +14,8 @@
 //    atOneMoment(work) the same for a window or a file: work(connection) asks through the connection that it is given
 //    readMore(work)    the same for more of the page itself, e.g. its next cards: from then on isOther() looks at that too
 //  Any other question waits for the server.
+//  ! What he pressed on a page ends when he leaves it: a window whose numbers were still being read never opens over another page. Only what is
+//  read ends so (whileWanted in errors.js); what was sent to be saved goes on, and he is told.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. QUESTIONS
@@ -22,7 +24,7 @@
 //    4. THE CONNECTION OF A PAGE
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
-import { ActionError, CHANGING_TEXT } from './connection.js';
+import { ActionError, stillChanging, whileWanted } from './errors.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. QUESTIONS
@@ -56,13 +58,40 @@ const MAX_AGE_MS       = 60 * 60 * 1000;     // what is older is read anew befor
 const MAX_LETTERS      = 20 * 1000 * 1000;   // of all answers together: then the one that was used longest ago goes
 const PHOTO_ADDRESS_MS = 50 * 60 * 1000;     // the address of a photo works for an hour (connection.js)
 const MOST_TRIES       = 5;
+const TURN_STEPS       = 10000;              // waits of one turn of the program; a load from what is kept takes some dozens (endsInThisTurn)
+
+// → a promise that ends when a new turn of the program begins: nothing that was under way is in the middle of its steps then.
+// ! Not a timer: a check may hold the clock.
+function nextTurn() {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+// → did it end without leaving this turn of the program? It did when it waited for nothing outside (no server, no clock, no other reading):
+// then no answer of the server and no press of his came in between. e.g. a load whose answers are all kept → true; one that asks → false
+async function endsInThisTurn(promise) {
+  let isEnded = false;
+  const mark = () => { isEnded = true; };
+  promise.then(mark, mark);
+  for (let step = 0; step < TURN_STEPS && !isEnded; step += 1) {
+    await null;
+  }
+  return isEnded;
+}
 
 // The same limit for what stands on an open page, and for a file, while the server can't be asked. readAt: of a reading (readingOf)
 export const isTooOld = (readAt) => !isYoung(readAt, MAX_AGE_MS);
 
 // connection: the program's · onSaved(): called after every save · now: the phone's clock ·
-// onOld(): what he sees on the page may be old, because the server refused a save, or a window read something else than what was kept
-export function createMemory({ connection: programConnection, onSaved = () => {}, onOld = () => {}, now = Date.now }) {
+// onOld(): what he sees on the page may be old, because the server refused a save, or a window read something else than what was kept ·
+// rememberPlace(): → a function, is he still on the page where he was then? (ui/pages.js)
+export function createMemory({ connection: programConnection, onSaved = () => {}, onOld = () => {}, rememberPlace = () => () => true, now = Date.now }) {
   // question → { text, askedAt, step, timesForgotten: when it was asked, moment: the one known then,
   //              trueAt: the moments at which this text was surely true }
   const answers = new Map();          // the one used last at the end
@@ -71,6 +100,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   let letters = 0;
   let timesForgotten = 0;
   let moment = null;                  // the last one that the server told
+  let learning = Promise.resolve();   // ends when the moment that is being asked for is known: learnMoment()
   // ! The order of questions and saves is counted. The clock doesn't tell it: a phone's clock can be set back, or stand still between two.
   let steps = 0;
   let savedAtStep = 0;                // his last save
@@ -131,6 +161,12 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     }
   }
 
+  // The same, but one that is on its way is good enough when accepts(it).
+  function askOrJoin(question, askServer, accepts) {
+    const asked = onTheirWay.get(question);
+    return asked !== undefined && accepts(asked) ? asked.answering : ask(question, askServer);
+  }
+
   const isAddressKnown = (path) => photoAddresses.has(path) && isYoung(photoAddresses.get(path).askedAt, PHOTO_ADDRESS_MS, now());
 
   // A photo keeps its address for as long as that works, so the phone doesn't fetch the photo again. → Map of path → address
@@ -155,28 +191,54 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   // ────────────────────────────────────────────────────────────────────
   //  3. ARE THEY TRUE?
   // ────────────────────────────────────────────────────────────────────
-  // used: what a page was made of, question → { askServer, answer }. → false: all of it is true at the moment that the server tells now.
-  // What may have changed is asked for again. ! It may come as it was and still have been something else in between, e.g. a purchase that was
-  // cancelled and saved again: so the server is asked once more whether anybody saved meanwhile. When others save all the time, but nothing on
-  // this page changed in any of the tries, it is good.
+  // When the program opens, and after a save, nobody knows the moment. ! What is asked before it is known would be asked for twice, because nobody
+  // could tell since when it is true: so every reading waits for it (finish).
+  function learnMoment() {
+    learning = programConnection.readMoment().then((told) => { moment = told; }, (error) => {
+      if (!(error instanceof ActionError)) {   // without internet the reading finds that out by itself
+        throw error;
+      }
+    });
+    return learning;
+  }
+
+  const isStillTrue = ({ moment: itsMoment }) => itsMoment === moment;
+
+  // used: as in isOther(). What was asked before the last known moment is asked for again. → did something else come?
+  async function isAnsweredOtherwise(used) {
+    const older = [...used].filter(([, { answer }]) => !isStillTrue(answer));
+    const newer = await Promise.all(older.map(([question, { askServer, again }]) => again ?? ask(question, askServer)));
+    for (const [index, [, one]] of older.entries()) {
+      if (newer[index].text !== one.answer.text) {
+        return true;
+      }
+      Object.assign(one, { answer: newer[index], again: undefined });
+    }
+    return false;
+  }
+
+  // used: what a page was made of, question → { askServer, answer, again: the promise of a newer answer when it is on its way }.
+  // → false: all of it is true at the moment that the server tells now.
+  // ! What was asked for again may come as it was, each time, and still have been something else in between, e.g. a purchase that was cancelled and
+  // saved again: only the server knows whether anybody saved meanwhile. When others save all the time nobody can tell, and it is not shown.
+  // One answer alone belongs to nothing else.
   async function isOther(used) {
-    for (let tries = 0; used.size > 0 && tries < MOST_TRIES; tries += 1) {
-      const told = await programConnection.readMoment();
-      moment = told;
-      const unsure = [...used].filter(([, { answer }]) => answer.moment !== told);
-      if (unsure.length === 0) {
-        used.forEach(({ answer }) => answer.trueAt.add(told));
+    for (let tries = 0; tries < MOST_TRIES; tries += 1) {
+      if (used.size === 0) {
         return false;
       }
-      const newer = await Promise.all(unsure.map(([question, { askServer }]) => ask(question, askServer)));
-      for (const [index, [, one]] of unsure.entries()) {
-        if (newer[index].text !== one.answer.text) {
-          return true;
-        }
-        one.answer = newer[index];
+      if (await isAnsweredOtherwise(used)) {
+        return true;
+      }
+      moment = await programConnection.readMoment();
+      if ([...used.values()].every(({ answer }) => isStillTrue(answer))) {
+        used.forEach(({ answer }) => answer.trueAt.add(moment));
+        return false;
       }
     }
-    used.forEach(({ answer }) => answer.trueAt.add(moment));
+    if (used.size > 1) {
+      throw stillChanging();
+    }
     return false;
   }
 
@@ -191,10 +253,9 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   // ────────────────────────────────────────────────────────────────────
   const isSinceHisSave = ({ step }) => step > savedAtStep;
   const isAny          = () => true;
-  const isStillTrue    = (answer) => answer.moment === moment;
 
   // How load() or a window gets its answers: { find(question): what the phone knows, or undefined, accepts(asked): is one that is on its way good
-  // enough?, mayAsk: may the server be asked for the others?, used: what it was answered, question → { askServer, answer } }
+  // enough?, mayAsk: may the server be asked for the others?, used: what it was answered, as in isOther() }
   const asking  = (accepts) => ({ find: (question) => find(question, accepts), accepts, mayAsk: true, used: new Map() });
   const knowing = (findIn) => ({ find: findIn, accepts: () => false, mayAsk: false, used: new Map() });
 
@@ -211,6 +272,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         throw error;
       } finally {
         savedAtStep = nextStep();
+        learnMoment();
         onSaved();
       }
     };
@@ -236,22 +298,25 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
 
   // → rows, a number… ! While the server may not be asked, an answer that is not there is a failure of the whole reading (findKept).
   async function answerIn(reading, question, askServer) {
-    let answer = reading.find(question);
-    if (answer === undefined) {
-      if (!reading.mayAsk) {
-        throw new Error(`not kept: ${question}`);
-      }
-      const asked = onTheirWay.get(question);
-      const isAsked = asked !== undefined && reading.accepts(asked);
-      answer = await (isAsked ? asked.answering : ask(question, askServer));
+    const kept = reading.find(question);
+    if (kept === undefined && !reading.mayAsk) {
+      throw new Error(`not kept: ${question}`);
     }
-    reading.used.set(question, { askServer, answer });
-    return JSON.parse(answer.text);
+    const one = { askServer, answer: kept ?? await askOrJoin(question, askServer, reading.accepts) };
+    if (reading.mayAsk && !isStillTrue(one.answer)) {
+      one.again = askOrJoin(question, askServer, isStillTrue);   // together with what the page asks for the first time: isOther() needs it
+      one.again.catch(() => {});   // told where it is waited for
+    }
+    reading.used.set(question, one);
+    return JSON.parse(one.answer.text);
   }
 
   // Runs what reads through this reading. → { result, used, failure: its error or undefined }. ! Answers that are not true together may not
   // even fit together, e.g. an order of a customer who was added meanwhile: whether the failure is a real one is known when they are.
   async function finish(reading, work) {
+    if (reading.mayAsk) {
+      await learning;
+    }
     try {
       return { used: reading.used, result: await work() };
     } catch (failure) {
@@ -275,7 +340,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       }
       onChange();
     }
-    throw new ActionError(CHANGING_TEXT);
+    throw stillChanging();
   }
 
   // yearId: the closed year he looks at, or null
@@ -284,18 +349,50 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     let opening = null;   // the reading of the page itself, while load() runs
     let shown = null;     // what stands in the page: { used, as in a reading, readAt: when it was last known to be true, step, timesForgotten }
 
-    const answerTo = async (question, askServer) =>
-      (opening === null ? JSON.parse((await ask(question, askServer)).text) : answerIn(opening, question, askServer));
+    // What he pressed for, read outside of load(). → what read() gives, but only while he is still on this page
+    const whileHere = (read) => whileWanted(rememberPlace(), read);
 
+    const answerTo = (question, askServer) => (opening === null
+      ? whileHere(async () => JSON.parse((await ask(question, askServer)).text)) : answerIn(opening, question, askServer));
+
+    // A load that asks the server. A question of load() is answered by the reading that stands in `opening`, and every page object has a
+    // connection of its own (makePage() in main.js; the read-ahead makes a page of its own for each page it reads): so no page is answered
+    // by another, and none waits for another.
+    // ! Two loads of the SAME page that ask run side by side (another choice of a report, another record, the comparison after drawing,
+    // while the first answer waits at the server): the later questions of the older one are then answered and compared by the reading of
+    // the newer one, or by none when the newer one ended first. Both ask the server, so no "not kept" comes of it; what is not closed is
+    // that the older load's own reading does not compare those answers. It is closed when every load carries its own reading
+    // (docs/database.md). A queue of such loads was tried and taken out: a newer choice waited for an older, slow answer.
+    // What made the error "not kept" was a reading that may NOT ask standing here across a wait: runKept() below never does.
     async function runLoad(load, reading) {
       opening = reading;
       try {
         return await finish(reading, load);
       } finally {
-        if (opening === reading) {   // he may have gone out and in again
+        if (opening === reading) {   // a newer load of the page may stand there by now
           opening = null;
         }
       }
+    }
+
+    // A load from what the phone knows waits for nobody: what he saw before is there at once, also while a load of this page that asks
+    // (another record, another choice) waits for the server. It needs no answer of the server, so it runs to its end inside one turn of the
+    // program, and for that turn alone the questions are its own; then `opening` is given back to the load that asks, which did not move
+    // meanwhile.
+    // → as finish(), or null: it did not end inside its turn (it waits for something else, e.g. a sheet for its reading before), so it is
+    // not used, and the page is read as one that asks. reading: one that may not ask the server (knowing)
+    async function runKept(load, reading) {
+      await nextTurn();
+      const asker = opening;
+      opening = reading;
+      const run = finish(reading, load);
+      const isEnded = await endsInThisTurn(run);
+      opening = asker;
+      if (!isEnded) {
+        run.catch(() => {});   // nobody waits for it any more
+        return null;
+      }
+      return run;
     }
 
     function runWork(work) {
@@ -307,18 +404,20 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
 
     // What the phone knows, without asking the server: what was read last anywhere in the program, or else what stood in this page when he left it.
     // → { result, used, since: when it was last known to be true, if that is known }, or null: something is missing, or they don't belong together
+    const isWhole = (run) => run !== null && run.failure === undefined && areTogether(run.used);
+
     async function findKept(load) {
-      const kept = await runLoad(load, knowing((question) => find(question, isSinceHisSave)));
-      if (kept.failure === undefined && areTogether(kept.used)) {
+      const kept = await runKept(load, knowing((question) => find(question, isSinceHisSave)));
+      if (isWhole(kept)) {
         return kept;
       }
       const isGoodStill = shown !== null && shown.step > savedAtStep && shown.timesForgotten === timesForgotten && isYoung(shown.readAt, MAX_AGE_MS, now());
-      if (!isGoodStill) {
+      if (kept === null || !isGoodStill) {
         return null;
       }
       const { used, readAt } = shown;
-      const before = await runLoad(load, knowing((question) => used.get(question)?.answer));
-      return before.failure === undefined && areTogether(before.used) ? { ...before, since: readAt } : null;
+      const before = await runKept(load, knowing((question) => used.get(question)?.answer));
+      return isWhole(before) ? { ...before, since: readAt } : null;
     }
 
     // What pages.js gets of what was read: { take(): puts it into the page, isOther(): does the server tell something else now?,
@@ -349,17 +448,19 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     const readWhole = (load) => untilTrue(() => runLoad(load, asking(isSinceHisSave)), { isEnough: areTogether });
 
     async function readMore(work) {
-      const { result, used } = await untilTrue(() => runWork(work));
+      const { result, used } = await whileHere(() => untilTrue(() => runWork(work)));
       used.forEach((one, question) => shown.used.set(question, one));
       return result;
     }
+
+    const readWindow = async (work) => (await whileHere(() => untilTrue(() => runWork(work), { onChange: onOld }))).result;
 
     // While only what is known may be used, a photo whose address has to be asked for is missing too.
     async function photosOfPage(paths) {
       if (opening !== null && !opening.mayAsk && !paths.every(isAddressKnown)) {
         throw new Error('not kept: the address of a photo');
       }
-      return addressesOf(paths);
+      return opening === null ? whileHere(() => addressesOf(paths)) : addressesOf(paths);
     }
 
     const pageConnection = {
@@ -368,7 +469,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       read:      async (load) => readingOf(await findKept(load) ?? await readWhole(load)),
       readTrue:  async (load) => readingOf(await untilTrue(() => runLoad(load, asking(isAny)))),
       // inside load() it is a part of what the page reads
-      atOneMoment: async (work) => (opening === null ? (await untilTrue(() => runWork(work), { onChange: onOld })).result : work(pageConnection)),
+      atOneMoment: async (work) => (opening === null ? readWindow(work) : work(pageConnection)),
       readMore,
       // Reads a page that he has not opened yet, so that it is there when he does.
       readAhead: async (load) => { await isOther((await runLoad(load, asking(isStillTrue))).used); },
@@ -376,7 +477,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     return pageConnection;
   }
 
-  return { connectionFor, forget };
+  return { connectionFor, forget, learnMoment };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

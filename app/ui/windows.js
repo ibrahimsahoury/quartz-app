@@ -12,7 +12,7 @@
 //    5. WAITING
 //    6. NOTICE
 // ══════════════════════════════════════════════════════════════════════
-import { tellFailure } from '../data/connection.js';
+import { tellFailure, whileWanted } from '../data/connection.js';
 import { listenToSilence } from '../data/patient-fetch.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
@@ -86,10 +86,21 @@ export const untilWindowsClose = (longestMs) => new Promise((resolve) => {
   document.addEventListener(CLOSED, end);
 });
 
+// → a promise: no window is left on the screen (he closed the last one, or the program took them all away).
+const untilNoWindowIsLeft = () => new Promise((resolve) => { document.addEventListener(CLOSED, resolve, { once: true }); });
+
 export function closeAllWindows() {
   const root = document.getElementById('modal-root');
   root.replaceChildren();
   holdWhatIsUnder(root);
+}
+
+// What a window needs before it opens, e.g. the list to choose from. ! It opens only over what he pressed for it on: when he closed that window
+// meanwhile, or opened another one, this one doesn't come up by itself over it. (When he left the page: data/memory.js.) → what read() gave
+export function readForWindow(read) {
+  const root = document.getElementById('modal-root');
+  const front = root.lastElementChild;   // null: the page itself
+  return whileWanted(() => root.lastElementChild === front, read);
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -101,9 +112,9 @@ const LONGEST_WORK_MS = 30 * 1000;
 // the form open. actions: {name: (button, form, close) => …} for data-act buttons inside; an ActionError is shown too.
 // buttons: [{act, label, look, isDisabled}] more of them beside the saving one. size: 'sm', '', 'lg' or 'xl'. saveLabel '' = nothing to save, only a
 // choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes;
-// false keeps it open. → the <form>
+// false keeps it open. isPaper: nothing in it can be changed, and its main button makes a file of it: he may read on and close it meanwhile. → the <form>
 export function openForm({ title, headline = null, fields, onSave, actions = {}, buttons = [], size = '', classes = '',
-  saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges }) {
+  saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges, isPaper = false }) {
   const { layer, close } = openLayer(html`
     <div class="sheet dform ${size} ${classes}" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
       <form novalidate autocomplete="off">
@@ -129,7 +140,7 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
     if (saveLabel === '') {
       return;
     }
-    const isSaved = await submitForm(form, () => onSave(form));
+    const isSaved = await submitForm(form, () => onSave(form), { isPaper });
     if (isSaved) {
       close();
     }
@@ -142,7 +153,7 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
     if (button.dataset.act === 'toggle-pin') {
       togglePin(button);
     } else if (button.dataset.act === 'close-form') {
-      if (saveLabel === '' || !isChanged || await askToClose()) {
+      if (saveLabel === '' || isPaper || !isChanged || await askToClose()) {
         close();
       }
     } else {
@@ -183,33 +194,55 @@ export async function runOnce(button, work) {
   }
 }
 
+// What went wrong stands in the form, or in a window of its own when he closed the form meanwhile.
+function tellInForm(form, error) {
+  tellFailure(error, form.isConnected ? (text) => showFormError(form, text) : (text) => explain({ title: 'لم يتم الإجراء', text }));
+}
+
 // What a button inside a form does; a refusal is shown inside the form.
 async function runInForm(form, work) {
   showFormError(form, '');
   try {
     await work();
   } catch (error) {
-    tellFailure(error, (text) => showFormError(form, text));
+    tellInForm(form, error);
   }
 }
 
-// Runs what a form does, once at a time; a refusal is shown inside the form. → did it work? (`false` from work() = not yet)
-export async function submitForm(form, work) {
+// While a form is being sent nobody changes what is in it: that would not be saved, and go away with the form without a word. ! Only when the work
+// goes on after this moment: a check that refuses at once leaves the cursor and the keyboard as they are. → a function that lets the form go
+function holdForm(form) {
+  const cursorIn = form.contains(document.activeElement) ? document.activeElement : null;
+  const holding = setTimeout(() => { form.inert = true; }, 0);
+  return () => {
+    clearTimeout(holding);
+    form.inert = false;
+    if (document.activeElement === document.body) {
+      cursorIn?.focus({ preventScroll: true });
+    }
+  };
+}
+
+// Runs what a form does, once at a time; a refusal is shown inside the form. isPaper: nothing in it can be changed, so it isn't held meanwhile.
+// → did it work? (`false` from work() = not yet)
+export async function submitForm(form, work, { isPaper = false } = {}) {
   if (form.dataset.isBusy === 'yes') {
     return false;
   }
   form.dataset.isBusy = 'yes';
+  const letGo = isPaper ? () => {} : holdForm(form);
   const submitButton = form.querySelector('[type=submit]');
   submitButton.disabled = true;
   showFormError(form, '');
   try {
     return await work() !== false;
   } catch (error) {
-    tellFailure(error, (text) => showFormError(form, text));
+    tellInForm(form, error);
     return false;
   } finally {
     delete form.dataset.isBusy;
     submitButton.disabled = false;
+    letGo();
   }
 }
 
@@ -247,8 +280,8 @@ export function confirm({ title, text, yes, no = 'إلغاء', isDanger = false,
       { answer: false, label: no, look: 'ghost' },
     ],
   });
-  if (isNews) {
-    allRead = Promise.all([allRead, answer]);
+  if (isNews) {   // the notices wait until he has read it, or until the program has taken it away with every other window
+    allRead = Promise.all([allRead, Promise.race([answer, untilNoWindowIsLeft()])]);
   }
   return answer;
 }
@@ -364,6 +397,17 @@ export function noticeSaved(app, text, isDelete = false) {
   const isRead = app.pages.showSaved();
   notice(text, isDelete);
   return isRead;
+}
+
+// Something was saved that he sees on another page: that one opens. ! When he went elsewhere while it was being saved he stays there.
+// isHere: of app.pages.rememberPlace(), from before it was sent
+export function noticeAndGo(app, isHere, address, text, isDelete = false) {
+  if (!isHere()) {
+    noticeSaved(app, text, isDelete);
+    return;
+  }
+  app.pages.goTo(address);
+  notice(text, isDelete);
 }
 
 // One notice after the other: what he has not read yet is never covered by the next one.

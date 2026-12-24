@@ -15,6 +15,7 @@ const SMALL = {
   bell: '<path d="M4 18l2-4V9a6 6 0 1 1 12 0v5l2 4ZM10 21q2 2 4 0"/>',
   calendar: '<path d="M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h2"/>',
   camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/>',
+  'camera-off': '<path d="M3 3l18 18M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/>',
   check: '<path d="M4 12l5 5L20 6"/>',
   'chevron-down': '<path d="M5 9l7 7 7-7"/>',
   close: '<path d="M5 5l14 14M5 19L19 5"/>',

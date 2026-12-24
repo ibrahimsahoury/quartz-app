@@ -25,12 +25,15 @@
 //    6. PUTTING IT TOGETHER
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
-import { ActionError, CHANGED_TEXT, databaseError, EARLIER_SAVED, GONE_TEXT, NO_INTERNET_TEXT, readableError, REASONS } from './errors.js';
+import {
+  ActionError, CHANGED_TEXT, databaseError, EARLIER_SAVED, GONE_TEXT, NO_INTERNET_TEXT, readableError, REASONS, stillChanging,
+} from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
 import { createUnanswered } from './unanswered.js';
 
-export { ActionError, SAVED_BEFORE, SENT_OUT, tellFailure, TOO_OLD_TEXT } from './errors.js';   // the screens know only this file
+// the screens know only this file
+export { ActionError, CHANGING, LEFT, readAfterRefusal, SAVED_BEFORE, SENT_OUT, tellFailure, TOO_OLD_TEXT, whileWanted } from './errors.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. THIS PHONE
@@ -148,7 +151,6 @@ async function logOut(supabase, session, storage) {
 // Supabase gives at most this many rows in one answer.
 const PAGE_ROWS = 1000;
 const MOST_TRIES = 5;
-export const CHANGING_TEXT = 'تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.';
 
 // One answer of Supabase: the rows from this place on.
 async function readPage(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query }, from) {
@@ -187,25 +189,23 @@ const readMoment = (supabase) => askDatabase(supabase, 'moment_now', {});
 // Every row of a table or a view, each once. `orderBy` must end with a column that never repeats.
 // e.g. readRows('customers', { columns: 'id, name', orderBy: ['sort_order', 'id'] })
 // ! A list that is longer than one answer is read until nobody saved anything around its answers: only then they are true together. e.g. 10
-// pieces go from one invoice to another while a year is read: they are never on both, nor on neither. When others save all the time, the last
-// try is good if it came as the one before it.
+// pieces go from one invoice to another while a year is read: they are never on both, nor on neither. That it came twice alike proves nothing:
+// they may have gone there and back both times.
 async function readRows(supabase, source, options = {}) {
   const firstRows = await readPage(supabase, source, options, 0);
   if (firstRows.length < PAGE_ROWS) {
     return firstRows;
   }
   let momentBefore = await readMoment(supabase);
-  let rowsBefore = [];
-  for (let triesLeft = MOST_TRIES; triesLeft > 0; triesLeft -= 1) {
+  for (let tries = 0; tries < MOST_TRIES; tries += 1) {
     const rows = await readPages(supabase, source, options);
     const momentAfter = await readMoment(supabase);
-    const isLastTry = triesLeft === 1;
-    if (momentAfter === momentBefore || (isLastTry && JSON.stringify(rows) === JSON.stringify(rowsBefore))) {
+    if (momentAfter === momentBefore) {
       return rows;
     }
-    [momentBefore, rowsBefore] = [momentAfter, rows];
+    momentBefore = momentAfter;
   }
-  throw new ActionError(CHANGING_TEXT);
+  throw stillChanging();
 }
 
 // The ids travel in the address of the request, and an address has a limit.

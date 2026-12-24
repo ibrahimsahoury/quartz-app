@@ -19,7 +19,7 @@
 //    2. THE PAGES
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from '../data/age.js';
-import { ActionError, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
+import { ActionError, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
 import { isTooOld } from '../data/memory.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
@@ -49,8 +49,11 @@ async function readPlainly(load) {
 }
 const READS_BY_ITSELF = { read: readPlainly, readTrue: readPlainly };
 
+// The server can't tell now: no internet, or others save all the time. It will later, so what stands on the page stays there.
+const canNotTellNow = (error) => error.isOffline === true || error.reason === CHANGING;
+
 // Over a page that could not be compared with the server. e.g. «لا يوجد اتصال بالإنترنت. … ما تراه وصل إلى هاتفك الساعة 3:20 م.»
-const oldPageLine = ({ message, readAt }) => html`<p class="old-page" role="status">${message}
+const oldPageLine = ({ error, readAt }) => html`<p class="old-page" role="status">${error.message}
   ما تراه وصل إلى هاتفك الساعة <bdi dir="rtl">${clockText(readAt)}</bdi>.</p>`;
 
 // ──────────────────────────────────────────────────────────────────────
@@ -73,7 +76,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   //   address, page, connection, load(): of the page, with its record and its day,
   //   isCompared: may it be drawn anew when the server tells something else? not where he types, nor a page that reads by itself,
   //   reading: what stands in it, of data/memory.js, or null until the first answer came, day: on which that was asked for,
-  //   failure: why it can't be drawn, or null, old: null, or while the server can't be asked { message, readAt: when it was read },
+  //   failure: why it can't be drawn, or null, old: null, or while the server can't tell { error: why, readAt: when it was read },
   //   doubts: how many works still have to tell whether what stands there is true, settled: the promise that they told it,
   //   isAfterHisSave: he saved something himself, and what stands there is still from before that,
   //   visit: the same object as long as he stays on this page }
@@ -217,7 +220,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
 
   // old: as in `opened`. The line over the page comes, or goes.
   async function tellOld(one, old) {
-    const isSameLine = JSON.stringify(old) === JSON.stringify(one.old);
+    const isSameLine = old?.error.message === one.old?.error.message && old?.readAt === one.old?.readAt;
     one.old = old;
     if (isSameLine) {
       return;
@@ -229,17 +232,17 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
   }
 
-  // It went off the page while the server could not be asked, or never came: it is read anew as soon as the server answers.
-  const isTakenOff = (one) => one.failure !== null && one.failure.isOffline === true;
+  // It went off the page while the server could not tell, or never came: it is read anew as soon as the server does.
+  const isTakenOff = (one) => one.failure !== null && canNotTellNow(one.failure);
 
-  // The server can't be asked, as this error says. What stands there stays for an hour, under a line that says since when.
+  // The server can't tell, as this error says. What stands there stays for an hour, under a line that says since when.
   async function standAlone(one, error) {
     if (!isTooOld(one.reading.readAt()) && !isOfAnotherDay(one)) {
-      await tellOld(one, { message: error.message, readAt: one.reading.readAt() });
+      await tellOld(one, { error, readAt: one.reading.readAt() });
       return;
     }
     await untilFree(one);   // what he writes there stays until he has finished
-    one.failure = new ActionError(TOO_OLD_TEXT, true);
+    one.failure = error.isOffline ? new ActionError(TOO_OLD_TEXT, true) : error;
     showFailure(one.failure, one);
   }
 
@@ -253,7 +256,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       }
       await tellOld(one, null);
     } catch (error) {
-      const isNotCompared = error.isOffline && one.reading !== null && (one.failure === null || isTakenOff(one));
+      const isNotCompared = canNotTellNow(error) && one.reading !== null && (one.failure === null || isTakenOff(one));
       if (isNotCompared) {
         await standAlone(one, error);
       } else {
@@ -290,7 +293,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   }
 
   // For a file of what stands on the page: it is compared with the server first, and drawn anew when it changed, also behind an open window.
-  // → { oldSince: null, or when it was read while the server can't be asked }, or null when he went to another page meanwhile
+  // → { oldSince: null, or when it was read when there is no internet }, or null when he went to another page meanwhile
   async function makeSure() {
     const one = opened;
     waitingPapers += 1;
@@ -301,6 +304,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
     if (one.failure !== null) {
       throw one.failure;
+    }
+    if (one.old !== null && !one.old.error.isOffline) {   // others save all the time: he takes the file a moment later
+      throw one.old.error;
     }
     return opened === one ? { oldSince: one.old?.readAt ?? null } : null;
   }
@@ -367,7 +373,10 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
     const one = pageAt(address, found, isThere ? opened : undefined);
     one.isAfterHisSave ||= isAfterHisSave;   // until what was read after it stands there
-    one.visit ??= {};
+    if (one.visit === null) {
+      one.visit = {};
+      view.inert = false;   // what was being sent from the page before this one doesn't hold this one
+    }
     opened = one;
     let comparing;
     const drawing = inDoubt(one, async () => {
@@ -415,6 +424,24 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   const openAddress = () => location.hash.slice(1);
   const pages = {
     current: null,
+    // He may go to another page while something works. → a function: is he still where he was now? Not when he left and came back.
+    rememberPlace: () => {
+      const { visit } = opened;
+      return () => opened.visit === visit;
+    },
+    // While what he wrote on the page is being sent he can't change it there: that would not be saved, and go away without a word.
+    // → what work() gives
+    holdWhile: async (work) => {
+      const isHere = pages.rememberPlace();
+      view.inert = true;
+      try {
+        return await work();
+      } finally {
+        if (isHere()) {
+          view.inert = false;
+        }
+      }
+    },
     // Reads the page's data again and draws it.
     refresh: () => show(openAddress()),
     // The same after something that he saved himself: what he presses meanwhile goes on, though the page changes (ui/pressed.js).
