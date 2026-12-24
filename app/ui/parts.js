@@ -176,6 +176,7 @@ const NUMBER_KINDS = {
 const TEXT_KINDS = {
   text:   html`type="text"`,
   latin:  html`type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
+  code:   html`type="text" dir="ltr" autocapitalize="characters" autocorrect="off" spellcheck="false"`,   // the number of an item: letters and digits
   email:  html`type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
 };
 

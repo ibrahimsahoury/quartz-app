@@ -11,6 +11,7 @@
 //    3. TAKING IT AWAY
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './connection.js';
+import { phoneMemory } from './phone-memory.js';
 import { ifPossible, removeAllFromPhone } from './phone-store.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -146,24 +147,45 @@ export async function keepVersion(connection, version, onProgress) {
 // ──────────────────────────────────────────────────────────────────────
 //  3. TAKING IT AWAY
 // ──────────────────────────────────────────────────────────────────────
-const OUR_KEYS  = 'quartz.';   // how each of ours begins: other programs of this address have theirs in the same place
-const TAKEN_KEY = 'quartz.program-taken';
+const OUR_KEYS      = 'quartz.';   // how each of ours begins: other programs of this address have theirs in the same place
+const TAKEN_KEY     = 'quartz.program-taken';
+const LAST_STOP_KEY = 'quartz.last-stop';   // the last stop that this phone knows of, as the database writes it; 'null' before the first one
 
-// What belongs to the phone and stays: the secret that the owner approved it by, how he signs in, what he answered about notifications, and
-// the name and the picture of the app. The session ends by signing out, right after.
-const KEYS_OF_PHONE = ['quartz.device', 'quartz.session', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked', 'quartz.push', 'quartz.look'];
+// What belongs to the phone and to whoever is signed in, and stays: the secret that the owner approved it by, how he signs in, his locked
+// screen, what he answered about notifications, and the name and the picture of the app. What is his goes by signing out.
+const KEYS_THAT_STAY = ['quartz.device', 'quartz.session', 'quartz.pin-check', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked',
+  'quartz.push', 'quartz.look'];
 
-// The owner stopped the program for everybody: it goes from this phone, with all the work on it.
-// ! What was not sent yet is lost: the owner wants it so.
-export async function takeProgramAway() {
-  await Promise.all((await programCopies()).map((name) => caches.delete(name)));
-  await ifPossible(removeAllFromPhone());   // whatever the phone does, he leaves
-  const keysOfWork = Object.keys(localStorage).filter((key) => key.startsWith(OUR_KEYS) && !KEYS_OF_PHONE.includes(key));
-  keysOfWork.forEach((key) => localStorage.removeItem(key));
-  localStorage.setItem(TAKEN_KEY, 'yes');
+// All the work on this phone. ! What was not sent yet is lost: the owner wants it so, whenever he stops the program for everybody.
+async function takeWorkAway() {
+  await ifPossible(removeAllFromPhone());   // whatever the phone does, he goes on
+  const keysOfWork = phoneMemory.keys().filter((key) => key.startsWith(OUR_KEYS) && !KEYS_THAT_STAY.includes(key));
+  keysOfWork.forEach((key) => phoneMemory.removeItem(key));
 }
 
-export const isTakenAway = () => localStorage.getItem(TAKEN_KEY) !== null;
-export const letProgramBack = () => localStorage.removeItem(TAKEN_KEY);
+// The program is stopped: it goes from this phone, with all the work on it. Signing out comes right after.
+export async function takeProgramAway() {
+  await Promise.all((await programCopies()).map((name) => caches.delete(name)));
+  await takeWorkAway();
+  phoneMemory.setItem(TAKEN_KEY, 'yes');
+}
+
+// A phone that was off or without internet while the program was stopped learns of it when he signs in again: then the work goes too.
+// Not on a phone of the owner's: the program was never stopped for him.
+// account: connection.readAccount()'s answer, or without internet the one remembered, which may be older than `last_stopped_at`
+export async function forgetWorkBeforeStop({ is_owner: isOwner, last_stopped_at: lastStoppedAt }) {
+  if (isOwner || lastStoppedAt === undefined) {
+    return;
+  }
+  const lastStop = String(lastStoppedAt);
+  const knownStop = phoneMemory.getItem(LAST_STOP_KEY);   // null on a new phone
+  if (knownStop !== null && knownStop !== lastStop) {
+    await takeWorkAway();
+  }
+  phoneMemory.setItem(LAST_STOP_KEY, lastStop);
+}
+
+export const isTakenAway = () => phoneMemory.getItem(TAKEN_KEY) !== null;
+export const letProgramBack = () => phoneMemory.removeItem(TAKEN_KEY);
 
 // ════════════════════════════ END OF FILE ════════════════════════════

@@ -11,6 +11,7 @@
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './connection.js';
 import { appName } from './look.js';
+import { phoneMemory } from './phone-memory.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. THE KEY OF THIS PHONE
@@ -19,9 +20,9 @@ const PASSKEY_KEY = 'quartz.passkey';
 const PHONE_KEY   = 'quartz.passkey-phone';
 
 // → { id: the name of the key, username: whose it is }, or null
-export const keptPasskey = () => JSON.parse(localStorage.getItem(PASSKEY_KEY));
-export const keepPasskey = (id, username) => localStorage.setItem(PASSKEY_KEY, JSON.stringify({ id, username }));
-export const forgetPasskey = () => localStorage.removeItem(PASSKEY_KEY);
+export const keptPasskey = () => JSON.parse(phoneMemory.getItem(PASSKEY_KEY));
+export const keepPasskey = (id, username) => phoneMemory.setItem(PASSKEY_KEY, JSON.stringify({ id, username }));
+export const forgetPasskey = () => phoneMemory.removeItem(PASSKEY_KEY);
 
 // ──────────────────────────────────────────────────────────────────────
 //  2. ASKING THE PHONE
@@ -66,8 +67,8 @@ const newNumber = () => crypto.getRandomValues(new Uint8Array(NUMBER_BYTES));
 // A new key takes the place of the old one that carries the same name. The name is this phone's own: two phones that share one Apple account
 // see each other's keys, and must not take each other's place.
 function nameOfThisPhone() {
-  const name = localStorage.getItem(PHONE_KEY) ?? crypto.randomUUID();
-  localStorage.setItem(PHONE_KEY, name);
+  const name = phoneMemory.getItem(PHONE_KEY) ?? crypto.randomUUID();
+  phoneMemory.setItem(PHONE_KEY, name);
   return new TextEncoder().encode(name);
 }
 

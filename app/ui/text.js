@@ -79,18 +79,21 @@ const filsOf = (amount) => BigInt(Math.round(amount * FILS_IN_DINAR));
 
 // An amount spread over parts by their values, in whole fils: what a share has under a fils is cut off, and the fils that are left go one
 // each to the parts that lost the most. So no share is below zero or more than its part, and together they are the amount. Parts worth nothing get 0.
-// amount: not below zero. e.g. 90 over 60 and 40 → 54 and 36 · 0.002 over four parts of 1 → 0.001, 0.001, 0 and 0
-export function spreadAmount(amount, values) {
-  const parts = values.map(filsOf);
-  const total = parts.reduce((sum, fils) => sum + fils, 0n);
+// amount: not below zero. parts: [{ id, value }] → their shares. e.g. 90 over 60 and 40 → 54 and 36 · 0.002 over four parts of 1 → 0.001, 0.001, 0 and 0
+// ! id: a text that never changes. Of two parts that lost the same, the smaller id gets the fils: in the order of the screen the owner would move
+// a fils of an old invoice from one item to another whenever he moves a family.
+const byLoss = (first, second) => Number(second.lost - first.lost) || (first.id < second.id ? -1 : Number(first.id > second.id));
+
+export function spreadAmount(amount, parts) {
+  const values = parts.map(({ value }) => filsOf(value));
+  const total = values.reduce((sum, fils) => sum + fils, 0n);
   if (total === 0n) {
-    return values.map(() => 0);
+    return parts.map(() => 0);
   }
   const whole = filsOf(amount);
-  const shares = parts.map((part) => ({ fils: (part * whole) / total, lost: (part * whole) % total }));
+  const shares = parts.map(({ id }, index) => ({ id, fils: (values[index] * whole) / total, lost: (values[index] * whole) % total }));
   const left = Number(whole - shares.reduce((sum, { fils }) => sum + fils, 0n));
-  const lostMost = [...shares].sort((first, second) => Number(second.lost - first.lost)).slice(0, left);
-  for (const share of lostMost) {
+  for (const share of [...shares].sort(byLoss).slice(0, left)) {
     share.fils += 1n;
   }
   return shares.map(({ fils }) => Number(fils) / FILS_IN_DINAR);
@@ -157,13 +160,6 @@ export function fileHour(moment) {
 }
 // A moment → its day and hour. e.g. «2026-12-22 09:15 ص»
 export const momentText = (moment) => `${dayText(moment)} ${clockText(moment)}`;
-
-// How long from one moment to another. e.g. 75 minutes → '1:15 ساعة', 40 minutes → '40 دقيقة'
-export function durationText(from, to) {
-  const MS_PER_MINUTE = 60 * 1000;
-  const minutes = Math.max(1, Math.round((new Date(to) - new Date(from)) / MS_PER_MINUTE));
-  return minutes < 60 ? `${minutes} دقيقة` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} ساعة`;
-}
 
 // ──────────────────────────────────────────────────────────────────────
 //  3. SEARCHING AND SORTING

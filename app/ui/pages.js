@@ -1,160 +1,111 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/ui/pages.js — opens pages by their address (#customers), and passes taps to the page that is open.
+//  📄 app/ui/pages.js — opens pages by their address (#customers), and keeps what stands on them true. Taps: ui/taps.js
 //
 //  A page is an object:
-//    load(recordId) reads what it needs from the database and keeps it (optional); #edit-order/5 gives it '5'
+//    load(recordId) reads what it needs from the database, and → a function that puts it into the page; #edit-order/5 gives it '5' (optional).
+//                   ! It changes nothing in the page by itself: that function is called when all that was read is known to belong together.
 //    render()       → html`…`
 //    onShown(view)  after it is on the screen (optional)
 //    onOpen()       he comes from another page: called before load() (optional)
-//    hasPeriods     true when «اليوم», «شهر»… are chosen on it: it is read again when he comes back to the program on another day (optional)
+//    hasPeriods     true when «اليوم», «شهر»… are chosen on it: over midnight it is read again before it is drawn (optional, not for a form)
 //    actions        {name: (element) => …} for data-act buttons, data-input boxes and data-submit forms
 //
 //  A page that was read before is drawn at once from the memory (data/memory.js), and again when the server answers something else.
-//  ! Until it is known that all of it is true at one moment, a tap on it waits. Only the tabs, chips and tiles that are pressed or not
-//  (aria-pressed) don't: they change what the page shows, and nothing else.
+//  ! What stands on the screen was always true at one moment, all of it. While the page is read anew it stays as it was, and a tap on it waits.
+//  Only what changes nothing but the screen doesn't: tabs, chips and tiles that are pressed or not (aria-pressed), and + and − beside a box.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
-//    1. TAPS, TYPING, FORMS
-//    2. PUTTING IT TOGETHER
+//    1. SMALL PARTS
+//    2. THE PAGES
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError, CHANGING_TEXT, tellFailure } from '../data/connection.js';
+import { isYoung } from '../data/age.js';
+import { ActionError, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
+import { isTooOld } from '../data/memory.js';
 import { rememberHeights } from './card-heights.js';
+import { drawAnew } from './drawn-anew.js';
+import { watchFinger } from './finger.js';
 import { html } from './html.js';
-import { failureBox, loadingBox, togglePin } from './parts.js';
+import { failureBox, loadingBox } from './parts.js';
 import { rememberPressed } from './pressed.js';
+import { listenToTaps } from './taps.js';
 import { clockText, todayText } from './text.js';
-import { closeAllWindows, explain, runOnce, showFormError, submitForm } from './windows.js';
+import { closeAllWindows, isWindowOpen, untilWindowsClose } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
-//  1. TAPS, TYPING, FORMS
+//  1. SMALL PARTS
 // ──────────────────────────────────────────────────────────────────────
-// What could not be done (no internet, no permission) is explained in a window.
-async function runSafely(work) {
-  try {
-    await work();
-  } catch (error) {
-    tellFailure(error, (text) => explain({ title: 'لم يتم الإجراء', text }));
-  }
-}
+const WRITES_ON_MS = 5000;     // so long after his last letter in a box of the page, or after he went into it, he is still writing
+const CHOOSES_ON_MS = 60_000;  // and so long he may still be looking for a day in its calendar, or for something in its list
+const LOOK_AGAIN_MS = 300;     // how often that is looked at
+// After how long is a page that stands there compared with the server again: while it stays open, and when he comes back to the program
+const COMPARE_OPEN_MS = 5 * 60 * 1000;
+const COMPARE_BACK_MS = 30 * 1000;
 
-// isSure(element): may the tap on it work at once? untilSure(element): → what to act on when the page is known to be true: the element,
-// or the same button of the page that was drawn anew, or null: nothing.
-function listenTo(view, pages, { isSure, untilSure }) {
-  const act = (button) => pages.current.actions[button.dataset.act](button);
-
-  async function actWhenSure(button) {
-    const pressed = await untilSure(button);
-    if (pressed === button) {
-      await act(button);
-    } else if (pressed !== null) {
-      await runOnce(pressed, () => act(pressed));
-    }
-  }
-
-  // ! At once when nothing is in doubt: a phone opens its photos only in the same moment as the tap.
-  const press = (button) => runOnce(button, () => runSafely(() => (isSure(button) ? act(button) : actWhenSure(button))));
-
-  view.addEventListener('click', (event) => {
-    const element = event.target.closest('[data-go], [data-act]');
-    if (element === null) {
-      return;
-    }
-    if (element.dataset.go !== undefined) {
-      pages.goTo(element.dataset.go);
-    } else if (element.dataset.act === 'toggle-pin') {
-      togglePin(element);
-    } else if (element.dataset.act === 'try-again') {
-      pages.refresh();
-    } else {
-      press(element);
-    }
-  });
-  // a tile or a card is not a real button: the keyboard presses it here
-  view.addEventListener('keydown', (event) => {
-    if ([' ', 'Enter'].includes(event.key) && event.target.matches('div[role=button]')) {
-      event.preventDefault();
-      event.target.click();
-    }
-  });
-  view.addEventListener('input', (event) => {
-    // what was wrong is being corrected
-    if (event.target.form) {
-      showFormError(event.target.form, '');
-    }
-    if (event.target.dataset.input !== undefined) {
-      runSafely(() => pages.current.actions[event.target.dataset.input](event.target));
-    }
-  });
-  view.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const form = event.target;
-    submitForm(form, async () => {
-      if (isSure(form) || await untilSure(form) === form) {
-        await pages.current.actions[form.dataset.submit](form);
-      }
-    });
-  });
-}
-
-// ──────────────────────────────────────────────────────────────────────
-//  2. PUTTING IT TOGETHER
-// ──────────────────────────────────────────────────────────────────────
-const LOOK_AGAIN_MS = 300;
-const MOST_ROUNDS   = 5;
-
-// For a page that reads by itself, e.g. the login page. The answer is that of read() in data/memory.js.
+// For a page that reads by itself, e.g. the login page and the list of deliveries. Its answers are those of a connection of data/memory.js.
 async function readPlainly(load) {
-  await load();
+  const take = await load();
   const readAt = Date.now();
-  return { failure: undefined, isTogether: true, isOther: async () => false, readAt: () => readAt, readAgain: () => readPlainly(load) };
+  return { take, isOther: async () => false, readAt: () => readAt };
 }
+const READS_BY_ITSELF = { read: readPlainly, readTrue: readPlainly };
 
 // Over a page that could not be compared with the server. e.g. «لا يوجد اتصال بالإنترنت. … ما تراه وصل إلى هاتفك الساعة 3:20 م.»
 const oldPageLine = ({ message, readAt }) => html`<p class="old-page" role="status">${message}
   ما تراه وصل إلى هاتفك الساعة <bdi dir="rtl">${clockText(readAt)}</bdi>.</p>`;
 
+// ──────────────────────────────────────────────────────────────────────
+//  2. THE PAGES
+// ──────────────────────────────────────────────────────────────────────
 // findPage(name) → {name, page, connection, isForm, isTyped} for the part of the address before '/': it may answer with another page than the one
 //   asked for (e.g. the login page). connection: of data/memory.js, when the page is read with it. isForm: work begins on it, so it is drawn
 //   only when all of it is true. isTyped: what he types stands on the page itself, so it is not drawn anew under his hands.
 // beforeShowing(): checked while the page loads; it throws when the page may not be shown any more. → true when what he may do is not as before
 export function createPages({ view, findPage, beforeShowing, onShown }) {
+  const untilTapEnds = watchFinger();   // ! before everything that is drawn by itself: his tap would fall on nothing
   let shownName = '';
-  let readOn = '';         // the day on which the page was read
   let waitingTaps = 0;
   let waitingPapers = 0;   // files that are made when the page was compared with the server
-  // The page that stands here, another one with every page shown, so a slow answer never lands on a newer page: { isTyped,
-  //   reading: what read() of data/memory.js answered last, failure: why that can't be drawn, or null,
-  //   old: null, or while the server can't be asked { message, readAt: when it was read }
-  //   doubts: how many works still have to tell whether what stands there is true, settled: the promise that they told it }
+  let drawnVisit = null;   // the visit of the page that was drawn last
+  let drawnText = '';      // and what it showed, without the line over it
+  let drawings = 0;        // how many times something was drawn here
+  let wroteAt = 0;         // when he went into a box of the page, or typed in it
+  // The page that stands here, another one with every page shown, so a slow answer never lands on a newer page: {
+  //   address, page, connection, load(): of the page, with its record and its day,
+  //   isCompared: may it be drawn anew when the server tells something else? not where he types, nor a page that reads by itself,
+  //   reading: what stands in it, of data/memory.js, or null until the first answer came, day: on which that was asked for,
+  //   failure: why it can't be drawn, or null, old: null, or while the server can't be asked { message, readAt: when it was read },
+  //   doubts: how many works still have to tell whether what stands there is true, settled: the promise that they told it,
+  //   isAfterHisSave: he saved something himself, and what stands there is still from before that,
+  //   visit: the same object as long as he stays on this page }
   let opened = null;
+
+  // Its «اليوم» is yesterday by now. ! It is read again before it is drawn: the numbers of one day never stand under the date of another.
+  const isOfAnotherDay = (one) => one.page.hasPeriods === true && one.day !== todayText();
 
   // ── 2.1 Drawing ───────────────────────────────────────────────────────
   function draw() {
     const topLine = opened.old !== null && oldPageLine(opened.old);
     const heights = rememberHeights(view);
-    view.innerHTML = html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text;
+    const shown = pages.current.render();
+    drawAnew(view, html`<div class="wrap" data-route="${shownName}">${topLine}${shown}</div>`.text, opened.visit === drawnVisit);
+    drawnVisit = opened.visit;
+    drawnText = shown.text;
+    drawings += 1;
     heights.giveBack();
     pages.current.onShown?.(view);
   }
 
-  // Draws what was read. Answers of two moments may not fit together, e.g. an order whose customer is gone: then it keeps the failure.
-  function drawReading(one) {
-    one.failure = one.reading.failure ?? null;
-    if (one.failure !== null) {
-      return;
-    }
-    try {
-      draw();
-    } catch (error) {
-      one.failure = error;
-    }
+  // What was read is what stands in the page from now on. It is drawn in the same moment.
+  function putInPlace(one, reading) {
+    Object.assign(one, { reading, failure: null, old: null, isAfterHisSave: false });
+    reading.take();
   }
 
-  // The same with the server's answers. When he may not open the page any more, another one stands at this address.
+  // Draws what the server answered just now. When he may not open the page any more, another one stands at this address.
   function drawAnswered(one) {
-    const [name] = openAddress().split('/');
+    const [name] = one.address.split('/');
     if (findPage(name).name === shownName) {
-      drawReading(one);
+      draw();
     } else {
       pages.refresh();
     }
@@ -164,24 +115,27 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     tellFailure(error, (text) => {
       if (opened === one) {
         view.innerHTML = failureBox(text).text;
+        drawings += 1;
       }
     });
   }
 
-  // He has a window open, or writes in a box of the page: drawing it anew now would disturb him, unless he waits for that himself.
-  function isBusy() {
-    if (waitingPapers > 0) {
+  // ! Not as long as the cursor stands in the box: on a computer it stays in a search for hours, and the page must not grow old there.
+  function isWriting() {
+    const focused = document.activeElement;
+    if (!view.contains(focused) || !focused.matches('input, select, textarea')) {
       return false;
     }
-    const hasWindow = document.body.classList.contains('locked');
-    const focused = document.activeElement;
-    const isWriting = view.contains(focused) && focused.matches('input, select, textarea');
-    return hasWindow || (isWriting && waitingTaps === 0);
+    return isYoung(wroteAt, focused.matches('select, [type="date"]') ? CHOOSES_ON_MS : WRITES_ON_MS);
   }
 
+  // He has a window open, or writes in a box of the page: drawing it anew now would disturb him, unless he waits for that himself.
+  const isBusy = () => waitingPapers === 0 && (isWindowOpen() || (waitingTaps === 0 && isWriting()));
+
+  // ! It ends together with his window: what he sees then is corrected at once, before he presses on it.
   async function untilFree(one) {
     while (opened === one && isBusy()) {
-      await new Promise((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
+      await untilWindowsClose(LOOK_AGAIN_MS);
     }
   }
 
@@ -199,11 +153,13 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
   }
 
-  // ! What stands on the page may be old, or be read anew right now: a tap on it waits until that is known. → what to act on then, or null:
-  // the page was drawn anew meanwhile, and shows something else there, so he looks at it first (ui/pressed.js).
+  // ! What stands on the page may be old, or be read anew right now: a tap on it waits until that is known. → a function that finds what to act
+  // on then, or null: the page was drawn anew meanwhile, and shows something else there, so he looks at it first (ui/pressed.js).
   async function untilSure(element) {
+    const { visit, isAfterHisSave: isBeforeHisSave } = opened;
+    const drawing = drawings;
     const isOneRecord = openAddress().includes('/');
-    const pressed = element.matches('form') ? null : rememberPressed(element, view, isOneRecord);
+    const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? () => drawnText : null, isBeforeHisSave });
     waitingTaps += 1;
     try {
       while (opened.doubts > 0) {
@@ -212,28 +168,33 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     } finally {
       waitingTaps -= 1;
     }
-    if (element.isConnected) {
-      return element;
-    }
-    return pressed === null ? null : pressed.findAgain();   // what he typed in a form is gone with it
-  }
-
-  const isSure = (element) => opened.doubts === 0 || element.matches('[aria-pressed]');
-
-  // For the tabs and boxes of the page. While it is being read half of it may be there: then it is drawn when all of it is.
-  function redraw() {
-    try {
-      draw();
-    } catch (error) {
-      if (opened.doubts === 0) {
-        throw error;
+    return () => {
+      if (opened.visit !== visit) {   // ! he went to another page: it may have a button like this one, e.g. «إضافة»
+        return null;
       }
+      return drawings === drawing ? element : pressed.findAgain();
+    };
+  }
+
+  // Tabs, chips and tiles only change what the page shows, and + and − what stands in a box: they never wait.
+  const isSure = (element) => opened.doubts === 0 || element.matches('[aria-pressed], .stepper button');
+
+  // For the tabs and boxes of the page. ! As long as there is nothing to draw, e.g. its first answer is still on the way, it waits for that.
+  function redraw() {
+    if (opened.reading === null || opened.failure !== null) {
+      return;
+    }
+    if (isOfAnotherDay(opened)) {
+      pages.refresh();
+    } else {
+      draw();
     }
   }
 
-  // Reads the page again and draws it, for as long as the server tells something else than what stands there.
+  // Reads the page anew and draws it. What stands there stays as it is until then, also while he has a window open or writes in it.
   async function correct(one) {
-    for (let rounds = 0; rounds < MOST_ROUNDS; rounds += 1) {
+    let isRead = false;
+    while (opened === one && !isRead) {
       if (isBusy()) {
         showAsking(false);   // the server answered: now it waits for him
         await untilFree(one);
@@ -242,46 +203,59 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
         return;
       }
       showAsking(true);
-      one.reading = await one.reading.readAgain();
-      if (opened !== one) {
-        return;
-      }
-      drawAnswered(one);
-      if (!(await one.reading.isOther())) {
-        return;
+      const newer = await one.connection.readTrue(one.load);
+      await untilTapEnds();
+      if (opened === one && !isBusy()) {
+        putInPlace(one, newer);
+        isRead = !isOfAnotherDay(one);   // midnight may have come while it was read
       }
     }
-    throw new ActionError(CHANGING_TEXT);
+    if (isRead) {
+      drawAnswered(one);
+    }
   }
 
   // old: as in `opened`. The line over the page comes, or goes.
   async function tellOld(one, old) {
-    const isLineThere = one.old !== null;
+    const isSameLine = JSON.stringify(old) === JSON.stringify(one.old);
     one.old = old;
-    if (old === null && !isLineThere) {
+    if (isSameLine) {
       return;
     }
     await untilFree(one);
+    await untilTapEnds();
     if (opened === one) {
       draw();
     }
   }
 
-  // Compares what stands on the page with the server. allowing: beforeShowing()'s answer, or false
+  // It went off the page while the server could not be asked, or never came: it is read anew as soon as the server answers.
+  const isTakenOff = (one) => one.failure !== null && one.failure.isOffline === true;
+
+  // The server can't be asked, as this error says. What stands there stays for an hour, under a line that says since when.
+  async function standAlone(one, error) {
+    if (!isTooOld(one.reading.readAt()) && !isOfAnotherDay(one)) {
+      await tellOld(one, { message: error.message, readAt: one.reading.readAt() });
+      return;
+    }
+    await untilFree(one);   // what he writes there stays until he has finished
+    one.failure = new ActionError(TOO_OLD_TEXT, true);
+    showFailure(one.failure, one);
+  }
+
+  // Compares what stands on the page with the server; one that could not be read before is read now. allowing: beforeShowing()'s answer, or false
   async function compare(one, allowing) {
     showAsking(true);
     try {
-      const isToRead = (await Promise.all([one.reading.isOther(), allowing])).includes(true);
-      if (isToRead) {
+      const isOther = one.reading === null || (await Promise.all([one.reading.isOther(), allowing])).includes(true);
+      if (isOther || isOfAnotherDay(one) || one.failure !== null) {
         await inDoubt(one, () => correct(one));
-      }
-      if (one.failure !== null) {
-        throw one.failure;
       }
       await tellOld(one, null);
     } catch (error) {
-      if (one.failure === null && error.isOffline) {
-        await tellOld(one, { message: error.message, readAt: one.reading.readAt() });
+      const isNotCompared = error.isOffline && one.reading !== null && (one.failure === null || isTakenOff(one));
+      if (isNotCompared) {
+        await standAlone(one, error);
       } else {
         one.failure = error;
         showFailure(error, one);
@@ -294,20 +268,23 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   }
 
   // The same page once more, when what went on before has ended.
+  async function compareAfter(before, one) {
+    await before;
+    if (opened === one) {
+      await compare(one, false);
+    }
+  }
+
+  // The same, and a tap waits for the answer.
   function compareAgain(one) {
     const { settled } = one;
-    one.settled = inDoubt(one, async () => {
-      await settled;
-      if (opened === one) {
-        await compare(one, false);
-      }
-    });
+    one.settled = inDoubt(one, () => compareAfter(settled, one));
     return one.settled;
   }
 
   // Something tells that what stands on the page may be old, e.g. the server refused what he pressed.
   function lookAgain() {
-    if (!opened.isTyped && opened.reading !== null) {
+    if (opened.isCompared && opened.reading !== null) {
       compareAgain(opened);
     }
   }
@@ -329,43 +306,55 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   }
 
   // ── 2.3 Opening a page ────────────────────────────────────────────────
-  async function openWhenTrue(one, load, { readTrue }, allowing) {
-    one.reading = await readTrue(load);
-    if (await allowing) {
-      one.reading = await readTrue(load);   // what he may see is not as before
-    }
-    if (opened === one) {
-      drawAnswered(one);
-    }
-    if (one.failure !== null) {
-      throw one.failure;
-    }
+  // For a page that work begins on: all of it is true now, and read once more when what he may see is not as before.
+  async function readForWork({ connection, load }, allowing) {
+    const reading = await connection.readTrue(load);
+    return await allowing ? connection.readTrue(load) : reading;
   }
 
-  // Reads the page and draws it. → { comparing }: whether what is drawn is still true comes later, and nobody waits for that but a tap.
-  async function open(one, { page, connection, isForm }, recordId) {
-    const load = async () => page.load?.(recordId);
+  // Reads the page and draws it. → { comparing }: whether what is drawn is still true comes later; when it is not, a tap waits for the newer one.
+  async function open(one, isForm) {
     const allowing = beforeShowing();
     allowing.catch(() => {});   // told where it is waited for
-    if (isForm) {
-      await openWhenTrue(one, load, connection, allowing);
-      return { comparing: undefined };
-    }
-    one.reading = await (connection === undefined ? readPlainly(load) : connection.read(load));
+    const reading = await (isForm ? readForWork(one, allowing) : one.connection.read(one.load));
+    await untilTapEnds();
     if (opened !== one) {
       return { comparing: undefined };
     }
-    drawReading(one);
-    return { comparing: one.reading.isTogether ? compare(one, allowing) : inDoubt(one, () => compare(one, allowing)) };
+    putInPlace(one, reading);
+    if (isForm) {
+      drawAnswered(one);
+      return { comparing: undefined };
+    }
+    if (!isOfAnotherDay(one)) {
+      draw();
+    }
+    return { comparing: compare(one, allowing) };
   }
 
-  async function show(address) {
-    const [name, recordId] = address.split('/');
+  const EMPTY = { reading: null, day: '', failure: null, old: null, isAfterHisSave: false, visit: null };
+  // before: what stands at this address already, or undefined: it stays there, and his tabs go on working, until the new answer is put in place
+  function pageAt(address, { page, connection = READS_BY_ITSELF, isTyped }, before = EMPTY) {
+    const [, recordId] = address.split('/');
+    const one = { ...before, address, page, connection, isCompared: connection !== READS_BY_ITSELF && !isTyped, doubts: 0, settled: null };
+    one.load = async () => {
+      const day = todayText();
+      const take = await page.load?.(recordId);
+      return () => {
+        one.day = day;
+        take?.();
+      };
+    };
+    return one;
+  }
+
+  async function show(address, { isAfterHisSave = false } = {}) {
+    const [name] = address.split('/');
     const found = findPage(name);
     const isAnotherPage = found.name !== shownName;
+    const isThere = opened !== null && opened.page === found.page && opened.address === address;
     shownName = found.name;
     pages.current = found.page;
-    readOn = todayText();
     showAsking(!isAnotherPage);   // what was there before stays until the answer comes
     onShown(shownName);
     if (isAnotherPage) {
@@ -376,13 +365,16 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
         view.innerHTML = loadingBox.text;
       }
     }
-    const one = { isTyped: found.isTyped, reading: null, failure: null, old: null, doubts: 0, settled: null };
+    const one = pageAt(address, found, isThere ? opened : undefined);
+    one.isAfterHisSave ||= isAfterHisSave;   // until what was read after it stands there
+    one.visit ??= {};
     opened = one;
     let comparing;
     const drawing = inDoubt(one, async () => {
       try {
-        ({ comparing } = await open(one, found, recordId));
+        ({ comparing } = await open(one, found.isForm));
       } catch (error) {
+        Object.assign(one, { reading: null, failure: error });
         showFailure(error, one);
       }
     });
@@ -393,21 +385,46 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
   }
 
-  function readIfNewDay() {
-    if (!document.hidden && pages.current?.hasPeriods && readOn !== todayText()) {
+  // A page stays open while others work, and over midnight: then it is read for the new day, and what was last known to be true longer ago
+  // than this is compared again; without internet at every call, until the server answers. A page that could not be opened then comes by itself.
+  // ! No tap waits for that: he may have come back only to press something.
+  function keepTrue(longestMs) {
+    const isLeftAlone = document.hidden || opened === null || opened.doubts > 0 || isBusy();
+    if (isLeftAlone) {
+      return;
+    }
+    if (opened.reading === null) {
+      if (isTakenOff(opened)) {
+        pages.refresh();
+      }
+      return;
+    }
+    if (isOfAnotherDay(opened)) {
       pages.refresh();
+      return;
+    }
+    const wasNotCompared = opened.old !== null || isTakenOff(opened);
+    const isOld = !isYoung(opened.reading.readAt(), longestMs);
+    if (opened.isCompared && (wasNotCompared || isOld)) {
+      opened.settled = compareAfter(opened.settled, opened);
     }
   }
+
+  const comeBack = () => keepTrue(COMPARE_BACK_MS);
 
   const openAddress = () => location.hash.slice(1);
   const pages = {
     current: null,
     // Reads the page's data again and draws it.
     refresh: () => show(openAddress()),
+    // The same after something that he saved himself: what he presses meanwhile goes on, though the page changes (ui/pressed.js).
+    showSaved: () => show(openAddress(), { isAfterHisSave: true }),
     // Draws it again from what was read before.
     redraw,
     lookAgain,
     makeSure,
+    // Called every few seconds (main.js).
+    keepTrue: () => keepTrue(COMPARE_OPEN_MS),
     goTo: (address) => {
       if (openAddress() === address) {
         show(address);
@@ -421,10 +438,13 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       return show(address);
     },
   };
-  listenTo(view, pages, { isSure, untilSure });
+  const noteWriting = () => { wroteAt = Date.now(); };
+  view.addEventListener('focusin', noteWriting);
+  view.addEventListener('input', noteWriting);
+  listenToTaps(view, pages, { isSure, untilSure });
   window.addEventListener('hashchange', pages.refresh);
-  document.addEventListener('visibilitychange', readIfNewDay);
-  window.addEventListener('focus', readIfNewDay);
+  document.addEventListener('visibilitychange', comeBack);
+  window.addEventListener('focus', comeBack);
   return pages;
 }
 

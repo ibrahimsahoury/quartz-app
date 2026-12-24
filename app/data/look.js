@@ -10,6 +10,7 @@
 //    2. WHOSE IS IT
 // ══════════════════════════════════════════════════════════════════════
 import { LOOK_NAMES, OWNER_LOOK } from './look-names.js';
+import { phoneMemory } from './phone-memory.js';
 import { HOME, LOGIN_COPY } from './program.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -20,10 +21,10 @@ const LOOK_NOTE = `${HOME}look`;   // the same for shell/service-worker.js, whic
 
 // → { look, heldUntil, isHis }, or null on a new phone. heldUntil: until then nobody else can get it; null: nobody knows. isHis: the owner signed
 // in here
-export const keptLook = () => JSON.parse(localStorage.getItem(LOOK_KEY));
+export const keptLook = () => JSON.parse(phoneMemory.getItem(LOOK_KEY));
 
 // The icon on this phone is not his any more (migration …4700_looks_stay.sql): from the link he gets another one.
-export const forgetLook = () => localStorage.removeItem(LOOK_KEY);
+export const forgetLook = () => phoneMemory.removeItem(LOOK_KEY);
 
 // What the app is called on this phone
 export const appName = () => LOOK_NAMES[keptLook()?.look] ?? 'البرنامج';
@@ -33,7 +34,7 @@ export const ICON = 'icon-192.png';
 export const lookFile = (look, fileName = '') => `${HOME}${look}/${fileName}`;
 
 export async function keepLook({ look, heldUntil, isHis = false }) {
-  localStorage.setItem(LOOK_KEY, JSON.stringify({ look, heldUntil, isHis }));
+  phoneMemory.setItem(LOOK_KEY, JSON.stringify({ look, heldUntil, isHis }));
   const copies = await caches.open(LOGIN_COPY);
   await copies.put(LOOK_NOTE, new Response(look)).catch(console.error);   // a full phone: its notifications show the picture before it
   // the page that the app opens, and its picture, for a day without internet

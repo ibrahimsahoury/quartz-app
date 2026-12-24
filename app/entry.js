@@ -9,6 +9,7 @@
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './data/connection.js';
 import { keepLook, keptLook, lookFile, mayShow } from './data/look.js';
+import { phoneMemory } from './data/phone-memory.js';
 import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
 import { connectThisPhone } from './data/this-phone.js';
 import { loginPage, setupPage, stoppedPage } from './screens/login.js';
@@ -70,11 +71,11 @@ const ASKED_KEY = 'quartz.page-after-update';   // there when he pressed «تح�
 // A full phone: each opening tries again, and the version that is there opens. He reads why once for every new version, and whenever he asked
 // for it himself.
 async function tellNoRoom(version) {
-  const wasTold = localStorage.getItem(TOLD_KEY) === version.pack;
+  const wasTold = phoneMemory.getItem(TOLD_KEY) === version.pack;
   if (wasTold && sessionStorage.getItem(ASKED_KEY) === null) {
     return;
   }
-  localStorage.setItem(TOLD_KEY, version.pack);
+  phoneMemory.setItem(TOLD_KEY, version.pack);
   await explain({
     title: 'لم يُحفظ التحديث',
     text: 'مساحة التخزين في هذا الجهاز ممتلئة. يستمر البرنامج في العمل كما كان. احذف من الجهاز ما لا تحتاجه، ثم افتح البرنامج من جديد ليُحفظ التحديث.',

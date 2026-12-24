@@ -7,18 +7,31 @@
 //  ! When he sends something else of the same kind, e.g. the same cheque photographed again, nobody can tell whether it is the same thing.
 //    So the database says first what became of the one before it, and he reads that it was saved: settle().
 // ══════════════════════════════════════════════════════════════════════
+import { isYoung } from './age.js';
+import { hashOf } from './hash.js';
+
 const LIST_KEY  = 'quartz.unanswered';
 const SAME_MS   = 15 * 60 * 1000;            // not longer: the same amount from the same customer tomorrow is another payment
 const FORGET_MS = 7 * 24 * 60 * 60 * 1000;   // he has looked at it since then
+
+// A payment that took no new money has no voucher: it came out of a balance in favour of whoever pays, or closed what was paid before.
+// e.g. «تسديد 40 د.أ من رصيده على الفاتورة INV-0001»
+function paymentName(voucher, fromBalance, { voucher_number: number, used_credit: usedCredit, papers = [] }) {
+  if (number !== null) {
+    return `${voucher} رقم ${number}`;
+  }
+  const paid = usedCredit > 0 ? `تسديد ${usedCredit} د.أ ${fromBalance} على` : 'إغلاق';
+  return `${paid} ${papers.join(' و')}`;
+}
 
 // What can be saved twice by mistake, as he reads it when it was. Anything else is refused the second time by itself: an order is loaded once.
 const NAMES = {
   create_order:            (answer) => `طلب المبيعات رقم ${answer.order_number}`,
   save_customer_return:    (answer) => `المرتجع رقم ${answer.number}`,
   save_free_return:        (answer) => `المرتجع رقم ${answer.number}`,
-  settle_invoices:         (answer) => `سند القبض رقم ${answer.voucher_number}`,
+  settle_invoices:         (answer) => paymentName('سند القبض', 'من رصيده', answer),
   add_customer_advance:    (answer) => `الدفعة المقدمة رقم ${answer.number}`,
-  pay_supplier:            (answer) => `سند الدفع رقم ${answer.voucher_number}`,
+  pay_supplier:            (answer) => paymentName('سند الصرف', 'من رصيدنا عنده', answer),
   add_supplier_advance:    (answer) => `الدفعة المقدمة رقم ${answer.number}`,
   cancel_credit:           (answer) => `إلغاء مبلغ ${answer.cancelled}`,
   cancel_supplier_payment: (answer) => `إلغاء مبلغ ${answer.cancelled}`,
@@ -29,13 +42,9 @@ const NAMES = {
 };
 
 // What tells one sending from another: the action and everything in it, but its request_id
-async function markOf(name, { request_id: _id, ...values }) {
-  const bytes = new TextEncoder().encode(JSON.stringify([name, values]));
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
+const markOf = (name, { request_id: _id, ...values }) => hashOf([name, values]);
 
-// storage: localStorage, so closing the program in the middle changes nothing
+// storage: phone-memory.js, so closing the program in the middle changes nothing
 export function createUnanswered(storage, now = Date.now) {
   // [{ name, mark, requestId, sentAt }]
   const readList = () => JSON.parse(storage.getItem(LIST_KEY) ?? '[]').filter(({ sentAt }) => now() - sentAt < FORGET_MS);
@@ -46,7 +55,7 @@ export function createUnanswered(storage, now = Date.now) {
     // → { mark, requestId }: the id to send it with, which is an old one when it was sent before without an answer
     async identify(name, values) {
       const mark = await markOf(name, values);
-      const sameOne = readList().find((sent) => sent.mark === mark && now() - sent.sentAt < SAME_MS);
+      const sameOne = readList().find((sent) => sent.mark === mark && isYoung(sent.sentAt, SAME_MS, now()));
       return { mark, requestId: sameOne?.requestId ?? values.request_id };
     },
 

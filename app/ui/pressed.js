@@ -1,25 +1,35 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/ui/pressed.js — what he pressed on, found again after the page was drawn anew
+//  📄 app/ui/pressed.js — what he pressed on, found again after the page was drawn anew: a button, or the form that he sent
 //
 //  ! He decides on what he sees. A tap that waited until the page is true (ui/pages.js) goes on only when what he looked at is still the same:
-//    a button of one record, e.g. «موافقة» in the card of RT-0001   its card
-//    any button of a page of one record, e.g. #customer-account/5   the whole page
-//    any other button, e.g. «إضافة»                                 the button itself
+//    a button of one record or line, e.g. «موافقة» in the card of RT-0001   its card
+//    any button of a page of one record, e.g. #invoice/5                    the whole page
+//    any other button, e.g. «إضافة»                                         the button itself
+//  What he types is not among it, and goes along with its box (ui/drawn-anew.js).
+//  After something that he saved himself he knows that the page is about to change, and the same button is enough: e.g. he takes one advance, and
+//  presses «إضافة دفعة مقدمة» for the next one while the account is still being read.
 // ══════════════════════════════════════════════════════════════════════
 
 // What changes by itself, and shows him nothing else: a photo gets a new address with every reading, a button that works is marked, a card
 // remembers its height (ui/card-heights.js).
 const CHANGES_BY_ITSELF = /\?token=[^"]*|blob:[^"]*| aria-busy="true"| style="--inside: [^"]*"/g;
 
-const lookOf = (element) => element?.outerHTML.replace(CHANGES_BY_ITSELF, '');
+const lookOf = (text) => text?.replace(CHANGES_BY_ITSELF, '');
 
-const hasAnotherRecord = (block, id) => [...block.querySelectorAll('[data-id]')].some((element) => element.dataset.id !== id);
+// What tells one card from another: the id of its record, or its place among the lines of one paper
+const CARD_KEYS = ['id', 'index'];
 
-// How many steps up from the button what he decided on begins: the biggest part around it that shows nothing of another record.
-function stepsToRecord(button, view) {
+const hasAnotherCard = (block, key, own) => [...block.querySelectorAll(`[data-${key}]`)].some((element) => element.dataset[key] !== own);
+
+// How many steps up from the button what he decided on begins: the biggest part around it that shows nothing of another card.
+function stepsToCard(button, view) {
+  const key = CARD_KEYS.find((one) => button.dataset[one] !== undefined);
+  if (key === undefined) {
+    return 0;
+  }
   let steps = 0;
   let block = button;
-  while (block.parentElement !== view && !hasAnotherRecord(block.parentElement, button.dataset.id)) {
+  while (block.parentElement !== view && !hasAnotherCard(block.parentElement, key, button.dataset[key])) {
     block = block.parentElement;
     steps += 1;
   }
@@ -35,19 +45,27 @@ function goUp(element, steps) {
   return above;
 }
 
-// → { findAgain() }: the same button in what stands on the page now, or null when it is gone or he should look again first.
-// isOneRecord: the whole page shows one record
-export function rememberPressed(button, view, isOneRecord) {
-  const marks = JSON.stringify(button.dataset);
-  const buttonsLikeIt = () => [...view.querySelectorAll('[data-act]')].filter((other) => JSON.stringify(other.dataset) === marks);
+const PRESSABLE = '[data-act], [data-submit]';
+// The marks of a button or a form, but not that it is being sent right now (submitForm in ui/windows.js)
+const marksOf = (element) => JSON.stringify({ ...element.dataset, isBusy: undefined });
+
+// button: or a form. → { findAgain() }: the same one in what stands on the page now, or null when it is gone or he should look again first.
+// wholePage(): what the page shows, when all of it is one record, else null. isBeforeHisSave: he saved something himself, and what he sees is from
+// before that
+export function rememberPressed(button, view, { wholePage, isBeforeHisSave }) {
+  const marks = marksOf(button);
+  const buttonsLikeIt = () => [...view.querySelectorAll(PRESSABLE)].filter((other) => marksOf(other) === marks);
   const place = buttonsLikeIt().indexOf(button);
-  const steps = button.dataset.id === undefined ? 0 : stepsToRecord(button, view);
-  const lookedAt = (pressed) => lookOf(isOneRecord ? view : goUp(pressed, steps));
+  const steps = stepsToCard(button, view);
+  const isAllLookedAt = wholePage !== null && !isBeforeHisSave;
+  const lookedAt = (pressed) => lookOf(isAllLookedAt ? wholePage() : goUp(pressed, steps)?.outerHTML);
   const lookBefore = lookedAt(button);
+  // ! An index names only a place: after his save another line may stand there, so its card must still look the same.
+  const isEnough = isBeforeHisSave && button.dataset.index === undefined;
 
   function findAgain() {
     const again = buttonsLikeIt()[place];
-    return again !== undefined && lookedAt(again) === lookBefore ? again : null;
+    return again !== undefined && (isEnough || lookedAt(again) === lookBefore) ? again : null;
   }
   return { findAgain };
 }

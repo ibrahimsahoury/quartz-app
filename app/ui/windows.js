@@ -21,6 +21,10 @@ import { buttonText, picture, togglePin } from './parts.js';
 //  1. A WINDOW
 // ──────────────────────────────────────────────────────────────────────
 const SHAKE_MS = 500;
+const NEWS     = 'news';   // the look of a window that tells him what was saved
+
+const CLOSED   = 'quartz-windows-closed';   // the document hears it when no window is open any more
+const OPENED   = 'quartz-window-opened';    // and this one with every window that opens
 
 function shake(element) {
   element.classList.add('nudge');
@@ -35,6 +39,9 @@ function holdWhatIsUnder(root) {
   }
   windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
   document.body.classList.toggle('locked', windows.length > 0);
+  if (windows.length === 0) {
+    document.dispatchEvent(new Event(CLOSED));
+  }
 }
 
 // Puts a window over the page. → its element and the function that closes it
@@ -51,6 +58,7 @@ function openLayer(content, look = '') {
   const root = document.getElementById('modal-root');
   root.append(layer);
   holdWhatIsUnder(root);
+  document.dispatchEvent(new Event(OPENED));
 
   // Another window may have opened over this one: then the keyboard stays there.
   function close() {
@@ -63,6 +71,20 @@ function openLayer(content, look = '') {
   }
   return { layer, close };
 }
+
+export const isWindowOpen = () => document.body.classList.contains('locked');
+export const untilWindowOpens = () => new Promise((resolve) => { document.addEventListener(OPENED, resolve, { once: true }); });
+
+// Ends as soon as he closes the last window, or after so many milliseconds.
+export const untilWindowsClose = (longestMs) => new Promise((resolve) => {
+  function end() {
+    clearTimeout(timer);
+    document.removeEventListener(CLOSED, end);
+    resolve();
+  }
+  const timer = setTimeout(end, longestMs);
+  document.addEventListener(CLOSED, end);
+});
 
 export function closeAllWindows() {
   const root = document.getElementById('modal-root');
@@ -196,7 +218,7 @@ export async function submitForm(form, work) {
 // ──────────────────────────────────────────────────────────────────────
 // image: a picture of the look, or '' for the letter «i». text: words, whose line breaks stay, or html`…`.
 // buttons: [{answer, label, look}]; readyIndex: the one a keyboard presses at once. → the answer of the button he pressed
-function ask({ title, text = '', image = '', isDanger = false, buttons, readyIndex = 0 }) {
+function ask({ title, text = '', image = '', isDanger = false, buttons, readyIndex = 0, look: layerLook = '' }) {
   return new Promise((resolve) => {
     const { layer, close } = openLayer(html`
       <div class="sheet sm confirm ${isDanger && 'danger'}" role="alertdialog" aria-modal="true" aria-label="${title}">
@@ -204,7 +226,7 @@ function ask({ title, text = '', image = '', isDanger = false, buttons, readyInd
           ${text !== '' && html`<div class="ctext">${wholeNumbers(text)}</div>`}</div>
         <div class="sacts">${buttons.map(({ label, look }, index) => html`
           <button type="button" class="btn ${look}" data-index="${index}">${buttonText(label)}</button>`)}</div>
-      </div>`);
+      </div>`, layerLook);
     layer.addEventListener('click', (event) => {
       const button = event.target.closest('[data-index]');
       if (button !== null) {
@@ -216,21 +238,25 @@ function ask({ title, text = '', image = '', isDanger = false, buttons, readyInd
   });
 }
 
-// → true for `yes`. Of a dangerous question «no» is the ready answer.
-export function confirm({ title, text, yes, no = 'إلغاء', isDanger = false }) {
-  return ask({
-    title, text, isDanger, image: isDanger ? 'warning.webp' : '', readyIndex: isDanger ? 1 : 0,
+// → true for `yes`. Of a dangerous question «no» is the ready answer. isNews: it also tells him what was saved, like a notice
+export function confirm({ title, text, yes, no = 'إلغاء', isDanger = false, isNews = false }) {
+  const answer = ask({
+    title, text, isDanger, image: isDanger ? 'warning.webp' : '', readyIndex: isDanger ? 1 : 0, look: isNews ? NEWS : '',
     buttons: [
       { answer: true, label: yes, look: isDanger ? 'danger-solid' : 'primary' },
       { answer: false, label: no, look: 'ghost' },
     ],
   });
+  if (isNews) {
+    allRead = Promise.all([allRead, answer]);
+  }
+  return answer;
 }
 
 // A question with more than two answers, the first one ready. buttons: [{answer, label, look}]. → the answer he pressed
 export const choose = ({ title, text, buttons, image = '' }) => ask({ title, text, buttons, image });
 
-function askToLoseChanges() {
+export function askToLoseChanges() {
   return confirm({ title: 'توجد تعديلات غير محفوظة', text: 'إذا أغلقت الآن فستضيع التعديلات.', yes: 'إغلاق دون حفظ',
     no: 'رجوع للتعديل', isDanger: true });
 }
@@ -323,17 +349,54 @@ export async function tellWhenSilent(work) {
 // ──────────────────────────────────────────────────────────────────────
 //  6. NOTICE
 // ──────────────────────────────────────────────────────────────────────
-export function notice(text, isDelete = false) {
+// Green for what was saved, red for what was deleted
+export const notice = (text, isDelete = false) => showNotice(text, isDelete ? 'del' : 'ok', '✓');
+
+// Red with «!» for what went wrong or was not accepted
+export const warn = (text) => showNotice(text, 'del', '!');
+
+// Without a tick for what was only filled in, and is still to be saved. e.g. «نُسخ صنفان (10 قطع) من «كرسي بيج». راجعها ثم احفظ.»
+export const tell = (text) => showNotice(text, 'info', 'i');
+
+// Something was saved: he reads that at once. The page behind it is read again meanwhile, and a tap on it waits for that.
+// → a promise: the page was read, for whoever goes on with what is new on it
+export function noticeSaved(app, text, isDelete = false) {
+  const isRead = app.pages.showSaved();
+  notice(text, isDelete);
+  return isRead;
+}
+
+// One notice after the other: what he has not read yet is never covered by the next one.
+let allRead = Promise.resolve();
+
+function showNotice(text, look, mark) {
+  allRead = allRead.then(() => drawNotice(text, look, mark));
+}
+
+// The program is going from this phone: everything leaves the screen but what he has not read yet, e.g. the number of what he saved in this second.
+// → a promise: he read it
+export function leaveOnlyNews() {
+  const root = document.getElementById('modal-root');
+  root.replaceChildren(...root.querySelectorAll(`.${NEWS}`));
+  document.querySelectorAll('.app, .tabbar').forEach((part) => { part.hidden = true; });
+  return allRead;
+}
+
+// → a promise: he pressed «حسناً»
+function drawNotice(text, look, mark) {
   const root = document.getElementById('notice-root');
-  root.innerHTML = html`<div class="qnotice ${isDelete ? 'del' : 'ok'}" role="status"><span class="qn-ic" aria-hidden="true">✓</span>
+  root.innerHTML = html`<div class="qnotice ${look}" role="status"><span class="qn-ic" aria-hidden="true">${mark}</span>
     <span class="qn-tx">${wholeNumbers(text)}</span><button type="button" class="btn primary qn-ok" aria-label="حسناً"></button></div>`.text;
   root.classList.add('qn-block');
   const button = root.querySelector('button');
-  button.addEventListener('click', () => {
-    root.replaceChildren();
-    root.classList.remove('qn-block');
-  });
   button.focus();
+  return new Promise((wasRead) => {
+    button.addEventListener('click', () => {
+      root.replaceChildren();
+      root.classList.remove('qn-block');
+      wasRead();
+    });
+  });
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

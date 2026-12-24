@@ -6,6 +6,8 @@
 //
 //    keep(tokens) after signing in · isKept() · accessToken(): what every request carries, or null · end(): closes it on Supabase too
 // ══════════════════════════════════════════════════════════════════════
+import { isYoung } from './age.js';
+
 const SESSION_KEY     = 'quartz.session';
 const RENEW_BEFORE_MS = 5 * 60 * 1000;   // so early, that no request leaves with a session that ends on its way
 
@@ -15,7 +17,7 @@ const OVER_STATUSES = [400, 401, 403];
 // What Supabase wrote inside an access token
 const claimsOf = (accessToken) => JSON.parse(atob(accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
 
-// storage: localStorage · authAddress: where Supabase renews and closes sessions · now: the phone's clock
+// storage: phone-memory.js · authAddress: where Supabase renews and closes sessions · now: the phone's clock
 export function createSession({ storage, authAddress, publishableKey, fetch, now = Date.now }) {
   let renewing = null;   // the renewal that is on its way: all requests wait for the same one
 
@@ -57,8 +59,7 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     if (kept === null) {
       return null;
     }
-    const wasClockSetBack = now() < kept.keptAt;
-    if (!wasClockSetBack && now() < kept.keptAt + kept.lifeMs - RENEW_BEFORE_MS) {
+    if (isYoung(kept.keptAt, kept.lifeMs - RENEW_BEFORE_MS, now())) {
       return kept.accessToken;
     }
     renewing ??= renew(kept).finally(() => { renewing = null; });

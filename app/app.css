@@ -66,8 +66,7 @@ button.card .cbody{width:100%}
 /* the last row of the items' window stays at the bottom: the cards must not be seen under it */
 .nv-foot{box-shadow:0 24px 0 var(--surface)}
 
-/* a table's heading is not cut in the middle of a word, and a permission's name has the room for its longest word on a small phone */
-.qtbl th{overflow-wrap:break-word}
+/* a permission's name has the room for its longest word on a small phone */
 @media (max-width:380px){.sheet.dform .pm .pm-ck{padding-inline:20px}}
 
 /* two buttons under a window share its width equally, as drawn: without this the padding of the first makes it wider */
@@ -97,9 +96,8 @@ button.card .cbody{width:100%}
 .rt-lrow [data-left]{flex-basis:100%}
 .rt-lrow [data-left]:empty{display:none}
 
-/* a word is never broken in its middle: a table that needs more room is moved sideways */
+/* the headings of a return's table stay on one line */
 .rt-tbl th{white-space:nowrap}
-.rt-tbl td{overflow-wrap:break-word}
 
 /* a table inside a question */
 .confirm .ctext .qtbl-wrap{margin-top:8px}
@@ -126,6 +124,7 @@ button.card .cbody{width:100%}
 
 /* a statement fits a phone: «لنا عنده 1,000» and «سند صرف PV-0001» may take two lines */
 .rc-ledt td:last-child,.rc-ledt .rc-pvb{white-space:normal}
+.rc-ledt .rc-pvb{flex-wrap:wrap;gap:0 6px;padding-inline:8px}
 .rc-ledt .rc-pvb bdi{white-space:nowrap}
 @media (max-width:420px){.rc-ledt td:nth-child(2){min-width:0}}
 
@@ -151,7 +150,7 @@ button.card .cbody{width:100%}
    wider than any phone and moves sideways. */
 @media (max-width:400px){
   .rp-many:not(.wr-tbl) :is(th,td){padding-inline:2px}
-  .rp-many:not(.wr-tbl) .sr-name{min-width:72px}
+  .rp-many:not(.wr-tbl) .sr-name{min-width:66px}
 }
 @media (max-width:380px){.rp-many:not(.wr-tbl),.rp-many:not(.wr-tbl) :is(th,.mono){font-size:11.5px}}
 

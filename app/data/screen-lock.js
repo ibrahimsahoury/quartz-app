@@ -7,6 +7,8 @@
 //    1. HIS PIN
 //    2. WHEN HE LEFT
 // ══════════════════════════════════════════════════════════════════════
+import { isYoung } from './age.js';
+
 const PIN_KEY     = 'quartz.pin-check';
 const LEAVING_KEY = 'quartz.left-at';
 
@@ -52,12 +54,7 @@ export const forgetLeaving = (storage) => storage.removeItem(LEAVING_KEY);
 
 export function wasAwayForLong(storage) {
   const leaving = readLeaving(storage);
-  if (leaving === null) {
-    return false;
-  }
-  const awayMs = Date.now() - leaving.at;
-  const wasClockSetBack = awayMs < 0;
-  return wasClockSetBack || awayMs >= LONGEST_AWAY_MS;
+  return leaving !== null && !isYoung(leaving.at, LONGEST_AWAY_MS);
 }
 
 // → how many times a wrong PIN was typed since he left

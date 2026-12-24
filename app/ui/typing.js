@@ -9,7 +9,7 @@
 //    3. LISTENING
 // ══════════════════════════════════════════════════════════════════════
 import { latinDigits, withoutMarks } from './text.js';
-import { notice } from './windows.js';
+import { warn } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT A BOX TAKES
@@ -17,7 +17,7 @@ import { notice } from './windows.js';
 // most: the most digits before a dot, unless the box says another number in data-most
 // ! A dot and a comma stay in a box for pieces as he typed them, and saving refuses them with words: without its dot, 2.5 would become 25.
 const KINDS = {
-  digits:  { shape: /^\d*$/, most: 20 },                    // a PIN, the number of an item or of a cheque
+  digits:  { shape: /^\d*$/, most: 20 },                    // a PIN, the number of a colour or of a cheque
   pieces:  { shape: /^[\d.,]*$/, most: 7 },
   balance: { shape: /^-?[\d.,]*$/, most: 8 },               // pieces that may be below zero
   amount:  { shape: /^[\d,]*(\.\d{0,3})?$/, most: 9 },      // money or a weight, to the fils or the gram
@@ -75,13 +75,20 @@ const isWriting = ({ inputType }) => inputType === undefined || inputType === ''
 // More than one key at once: pasted, dropped, spoken or suggested by the keyboard. ! A word that is still being built comes whole with every key.
 const isPasting = ({ inputType, data, isComposing }) => inputType?.startsWith('insertFrom') || (!isComposing && data?.length > 1);
 
+// Was there a digit in what he pressed or pasted?
+const hasDigit = ({ data }) => /\d/.test(latinDigits(data ?? ''));
+
 function keepNumber(box, event) {
+  const before = lastRight.get(box) ?? NOTHING;
   const text = numberText(box.value, box.dataset.takes);
-  if (isWriting(event) && !mayStand(text, box.dataset)) {
-    const { text: right, from, to } = lastRight.get(box) ?? NOTHING;
-    write(box, right, from, to);
-    if (isPasting(event)) {   // a single key is just not written
-      notice(refusalText(box.dataset), true);
+  const isRefused = isWriting(event) && !mayStand(text, box.dataset);
+  const isEmptyKey = event.inputType?.startsWith('insert') && text === before.text && !hasDigit(event);   // e.g. a space
+
+  if (isRefused || isEmptyKey) {
+    write(box, before.text, before.from, before.to);
+    event.stopImmediatePropagation();   // ! nothing was written: no page may take it for his typing, e.g. for his answer about a photo
+    if (isRefused && isPasting(event)) {   // a single key is just not written
+      warn(refusalText(box.dataset));
     }
     return;
   }

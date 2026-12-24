@@ -4,6 +4,7 @@
 import { PROJECT_URL, PUBLISHABLE_KEY } from './config.js';
 import { createConnection } from './connection.js';
 import { patientFetch } from './patient-fetch.js';
+import { phoneMemory } from './phone-memory.js';
 import { createSession } from './session.js';
 
 // What the owner reads when he approves a new phone. e.g. 'iPhone · Safari'
@@ -17,14 +18,14 @@ function deviceLabel(userAgent) {
 
 export function connectThisPhone() {
   const session = createSession({
-    storage: window.localStorage, authAddress: `${PROJECT_URL}/auth/v1`, publishableKey: PUBLISHABLE_KEY, fetch: patientFetch,
+    storage: phoneMemory, authAddress: `${PROJECT_URL}/auth/v1`, publishableKey: PUBLISHABLE_KEY, fetch: patientFetch,
   });
   const supabase = window.supabase.createClient(PROJECT_URL, PUBLISHABLE_KEY, {
     accessToken: session.accessToken,
     global: { fetch: patientFetch },
     db: { retry: false },   // without internet Supabase would try again for 7 seconds before the screen could say so
   });
-  return createConnection({ supabase, session, storage: window.localStorage, deviceLabel: deviceLabel(navigator.userAgent) });
+  return createConnection({ supabase, session, storage: phoneMemory, deviceLabel: deviceLabel(navigator.userAgent) });
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

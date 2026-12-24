@@ -16,6 +16,7 @@ const NOUNS = {
   invoice:    ['فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة', 'فاتورة'],
   item:       ['صنف واحد', 'صنفان', 'أصناف', 'صنفاً', 'صنف'],
   itemNumber: ['رقم مادة واحد', 'رقما مادة', 'أرقام مواد', 'رقم مادة', 'رقم مادة'],
+  minute:     ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة', 'دقيقة'],
   order:      ['طلب واحد', 'طلبان', 'طلبات', 'طلباً', 'طلب'],
   paper:      ['سند واحد', 'سندان', 'سندات', 'سنداً', 'سند'],
   piece:      ['قطعة واحدة', 'قطعتان', 'قطع', 'قطعة', 'قطعة'],
@@ -32,17 +33,27 @@ const NOUNS = {
 // Which form a number asks for. e.g. 5 → 'few', 103 → 'few', 12 → 'many', 100 → 'other'
 const RULES = new Intl.PluralRules('ar');
 
-// e.g. countText(2, 'item') → 'صنفان', countText(1500, 'piece') → '1,500 قطعة'
+// Between Arabic words a sign goes to the wrong side of its number: «3-». These two letters, which nobody sees, keep them together.
+const leftToRight = (text) => `\u2066${text}\u2069`;
+
+// e.g. countText(2, 'item') → 'صنفان', countText(1500, 'piece') → '1,500 قطعة'. ! Below zero the number is always there, for its sign: '-2 قطعة'
 export function countText(count, noun) {
   const [one, two, few, many, other] = NOUNS[noun];
-  const form = RULES.select(count);
-  if (form === 'one') {
+  if (count === 1) {
     return one;
   }
-  if (form === 'two') {
+  if (count === 2) {
     return two;
   }
-  return `${amountText(count)} ${{ few, many }[form] ?? other}`;
+  const number = count < 0 ? leftToRight(amountText(count)) : amountText(count);
+  return `${number} ${{ few, many }[RULES.select(count)] ?? other}`;
+}
+
+// How long from one moment to another. e.g. 75 minutes → '1:15 ساعة', 40 → '40 دقيقة', 3 → '3 دقائق'
+export function durationText(from, to) {
+  const MS_PER_MINUTE = 60 * 1000;
+  const minutes = Math.max(1, Math.round((new Date(to) - new Date(from)) / MS_PER_MINUTE));
+  return minutes < 60 ? countText(minutes, 'minute') : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} ساعة`;
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

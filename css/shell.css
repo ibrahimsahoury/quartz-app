@@ -67,6 +67,7 @@ body.locked #toast-root{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 /* (owner decisions «loading» 10): the bell in the top bar and its sheet */
 .q-bell{position:relative;margin-inline-start:auto;flex:none;color:var(--accent-ink)}
 .q-bell .fi{width:20px;height:20px}
+.q-bell > *{pointer-events:none}                     /* it is drawn anew by itself: a tap that begins on its picture must end on the bell */
 .q-bell-off{color:var(--muted)}
 .q-bell-off::after{content:"";position:absolute;width:26px;height:2px;background:currentColor;transform:rotate(-45deg);box-shadow:0 0 0 1px var(--surface)}   /* alerts off: the bell is crossed out */
 .q-bell + .top-menu{margin-inline-start:0}

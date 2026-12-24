@@ -48,7 +48,7 @@ input::placeholder,textarea::placeholder{color:#704a3e;opacity:1}
 :is(#view,#modal-root,.locked-screen) :is(input,select).bad{border-color:var(--bad);color:var(--bad);box-shadow:none}
 .sl-picker,.sl-ro{min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px}
 .sl-picker.unset{font-weight:500}
-.sl-picker .fi{width:21px;height:21px;color:var(--fg)}
+.sl-picker :is(.fi,.ic){width:21px;height:21px;color:var(--fg)}
 /* the list and date boxes: the look's own arrow and calendar, on the left */
 select{appearance:none;-webkit-appearance:none}
 :is(#view,#modal-root,.locked-screen) select{padding-left:44px;
