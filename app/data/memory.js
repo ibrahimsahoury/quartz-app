@@ -387,7 +387,9 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       opening = reading;
       const run = finish(reading, load);
       const isEnded = await endsInThisTurn(run);
-      opening = asker;
+      if (opening === reading) {   // as in runLoad(): what stands there by now is not this load's to take away
+        opening = asker;
+      }
       if (!isEnded) {
         run.catch(() => {});   // nobody waits for it any more
         return null;
@@ -467,7 +469,9 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       ...connectionThrough(connection, yearId, answerTo),
       photoAddresses: photosOfPage,
       read:      async (load) => readingOf(await findKept(load) ?? await readWhole(load)),
-      readTrue:  async (load) => readingOf(await untilTrue(() => runLoad(load, asking(isAny)))),
+      // ! Not asking(isAny): while this one stands in `opening`, a question of the page that was opened after his save is answered by it
+      // too (runLoad), and that page may take nothing that was asked before his save. When he saved nothing since, the two rules are one.
+      readTrue:  async (load) => readingOf(await untilTrue(() => runLoad(load, asking(isSinceHisSave)))),
       // inside load() it is a part of what the page reads
       atOneMoment: async (work) => (opening === null ? readWindow(work) : work(pageConnection)),
       readMore,
