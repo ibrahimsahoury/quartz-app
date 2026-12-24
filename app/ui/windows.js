@@ -3,6 +3,7 @@
 //
 //  Owner's rules kept here: a window closes only by its buttons (a tap outside shakes it), closing a changed form asks
 //  first, every delete asks twice, and the notice stays until he presses «حسناً».
+//  ! The second tap of a double tap answers nothing: what a tap made live takes no tap for a moment (ui/double-tap.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. A WINDOW
@@ -14,6 +15,7 @@
 // ══════════════════════════════════════════════════════════════════════
 import { tellFailure, whileWanted } from '../data/connection.js';
 import { listenToSilence } from '../data/patient-fetch.js';
+import { restAfterTap } from './double-tap.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
 
@@ -26,9 +28,14 @@ const NEWS     = 'news';   // the look of a window that tells him what was saved
 const CLOSED   = 'quartz-windows-closed';   // the document hears it when no window is open any more
 const OPENED   = 'quartz-window-opened';    // and this one with every window that opens
 
+// The window shakes anew at every refused press: the look starts again, and only the newest timer takes it off.
+const shaking = new WeakMap();   // element → the timer that ends its shake
 function shake(element) {
+  clearTimeout(shaking.get(element));
+  element.classList.remove('nudge');
+  void element.offsetWidth;   // the browser forgets the look that ran, so the same one starts anew
   element.classList.add('nudge');
-  setTimeout(() => element.classList.remove('nudge'), SHAKE_MS);
+  shaking.set(element, setTimeout(() => element.classList.remove('nudge'), SHAKE_MS));
 }
 
 // Only the window on top is worked with: what is under it takes neither a tap nor the keyboard.
@@ -39,6 +46,7 @@ function holdWhatIsUnder(root) {
   }
   windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
   document.body.classList.toggle('locked', windows.length > 0);
+  restAfterTap();
   if (windows.length === 0) {
     document.dispatchEvent(new Event(CLOSED));
   }
@@ -447,12 +455,14 @@ function drawNotice(text, look, mark) {
   root.innerHTML = html`<div class="qnotice ${look}" role="status"><span class="qn-ic" aria-hidden="true">${mark}</span>
     <span class="qn-tx">${wholeNumbers(text)}</span><button type="button" class="btn primary qn-ok" aria-label="حسناً"></button></div>`.text;
   root.classList.add('qn-block');
+  restAfterTap();
   const button = root.querySelector('button');
   button.focus();
   return new Promise((wasRead) => {
     button.addEventListener('click', () => {
       root.replaceChildren();
       root.classList.remove('qn-block');
+      restAfterTap();
       wasRead();
     });
   });

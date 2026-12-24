@@ -20,8 +20,9 @@
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from '../data/age.js';
 import { ActionError, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
+import { BEFORE_RESTORE } from '../data/errors.js';
 import { isTooOld } from '../data/memory.js';
-import { followAddress, isOnOwnEntry, keptState, leaveOwnEntry, ownStepLanding } from './address.js';
+import { followAddress, isOnOwnEntry, keptState, leaveOwnEntry, moveAddressTo, ownStepLanding, takeOwnEntry } from './address.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
 import { watchFinger } from './finger.js';
@@ -30,7 +31,7 @@ import { failureBox, loadingBox } from './parts.js';
 import { rememberPressed } from './pressed.js';
 import { listenToTaps } from './taps.js';
 import { clockText, todayText } from './text.js';
-import { closeAllWindows, isWindowOpen, untilWindowsClose } from './windows.js';
+import { closeAllWindows, explain, isWindowOpen, untilWindowsClose } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. SMALL PARTS
@@ -41,6 +42,10 @@ const LOOK_AGAIN_MS = 300;     // how often that is looked at
 // After how long is a page that stands there compared with the server again: while it stays open, and when he comes back to the program
 const COMPARE_OPEN_MS = 5 * 60 * 1000;
 const COMPARE_BACK_MS = 30 * 1000;
+const REFUSED_TITLE = 'لم يتم الإجراء';   // over a refusal that the page tells itself, as ui/taps.js writes it
+
+// → a promise that ends after everything that the answer of this turn started has run, e.g. the screen's own telling of a refusal
+const afterThisTurn = () => new Promise((resolve) => { setTimeout(resolve); });
 
 // For a page that reads by itself, e.g. the login page and the list of deliveries. Its answers are those of a connection of data/memory.js.
 async function readPlainly(load) {
@@ -76,6 +81,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // The page that stands here, another one with every page shown, so a slow answer never lands on a newer page: {
   //   address, page, connection, load(): of the page, with its record and its day,
   //   isCompared: may it be drawn anew when the server tells something else? not where he types, nor a page that reads by itself,
+  //   isTyped: he types on the page itself (page-list.js), opensAgain: it is being opened again after a refusal (openTypedAgain),
   //   reading: what stands in it, of data/memory.js, or null until the first answer came, day: on which that was asked for,
   //   failure: why it can't be drawn, or null, old: null, or while the server can't tell { error: why, readAt: when it was read },
   //   doubts: how many works still have to tell whether what stands there is true, settled: the promise that they told it,
@@ -286,10 +292,37 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     return one.settled;
   }
 
-  // Something tells that what stands on the page may be old, e.g. the server refused what he pressed.
-  function lookAgain() {
-    if (opened.isCompared && opened.reading !== null) {
-      compareAgain(opened);
+  // A page that he types on is compared by nobody, so its saves go on saying the moment at which it was opened. Once the database refused
+  // one because a backup was restored or the data was cleared since then (QZ003), nothing of that page can be saved any more: it is opened
+  // again in its place, as if he had left it and come back. A new form (an order, a voucher, a purchase) asks about the draft that it
+  // kept, which holds what he typed as far as that form keeps it; a saved paper stands there as it is now.
+  // ! Not before he has read why, in a window: the one in which the screen told him (a preview, «لم يتم الإجراء»), or else one of its own,
+  //   because a refusal that stands in a line of the page would go away with the page.
+  // ! While it is read he can't write on what still stands there (holdWhile): that would go away with it, under his fingers.
+  async function openTypedAgain(one, refusal) {
+    await afterThisTurn();   // the screen tells the refusal in its own way first
+    if (opened === one && !isWindowOpen()) {
+      await explain({ title: REFUSED_TITLE, text: refusal.message });
+    }
+    await untilFree(one);
+    if (opened === one) {
+      await pages.holdWhile(() => show(one.address));
+    }
+  }
+
+  // Something tells that what stands on the page may be old, e.g. the server refused what he pressed. refusal: that refusal, when it was one ·
+  // isHere: he still stands on the page that sent what was refused. ! A slow refusal may find him on another page: that one is not opened
+  //   again for it, because nothing of it was refused, and what he typed on it would be gone.
+  function lookAgain(refusal, isHere = true) {
+    const one = opened;
+    if (one.reading === null) {
+      return;
+    }
+    if (one.isCompared) {
+      compareAgain(one);
+    } else if (one.isTyped && isHere && refusal?.reason === BEFORE_RESTORE && !one.opensAgain) {
+      one.opensAgain = true;   // a second refusal, e.g. «حفظ» pressed again in the same window, starts nothing more
+      one.settled = inDoubt(one, () => openTypedAgain(one, refusal));
     }
   }
 
@@ -343,7 +376,10 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // before: what stands at this address already, or undefined: it stays there, and his tabs go on working, until the new answer is put in place
   function pageAt(address, { page, connection = READS_BY_ITSELF, isTyped }, before = EMPTY) {
     const [, recordId] = address.split('/');
-    const one = { ...before, address, page, connection, isCompared: connection !== READS_BY_ITSELF && !isTyped, doubts: 0, settled: null };
+    const one = {
+      ...before, address, page, connection, isCompared: connection !== READS_BY_ITSELF && !isTyped, isTyped: isTyped === true,
+      opensAgain: false, doubts: 0, settled: null,
+    };
     // bound: the connection of this load alone (memory.js), or undefined for a page that reads by itself
     one.load = async (bound) => {
       const day = todayText();
@@ -435,9 +471,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       return;
     }
     if (shownAddress() !== address && isOnOwnEntry()) {
-      history.replaceState(null, '', `#${address}`);   // under a window on the program's own entry: the page takes that entry's place
+      takeOwnEntry(address);   // under a window on the program's own entry: the page takes that entry's place, and keeps its number
     } else if (shownAddress() !== address) {
-      location.hash = address;
+      moveAddressTo(address);   // a new entry with the next number (ui/address.js)
     }
     show(address);
   }
@@ -463,8 +499,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     current: null,
     // He may go to another page while something works. → a function: is he still where he was now? Not when he left and came back.
     rememberPlace: () => {
-      const { visit } = opened;
-      return () => opened.visit === visit;
+      const visit = opened?.visit;   // no page yet: he is nowhere, and "still there" until one opens
+      return () => opened?.visit === visit;
     },
     // While what he wrote on the page is being sent he can't change it there: that would not be saved, and go away without a word.
     // → what work() gives

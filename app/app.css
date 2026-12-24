@@ -8,6 +8,12 @@
 /* a button whose work is not finished: a second tap does nothing (ui/windows.js) */
 [data-act][aria-busy=true]{opacity:.6;cursor:progress}
 
+/* what a tap made live takes no tap for a moment, so the second tap of a double tap presses nothing (ui/double-tap.js). The keyboard goes on.
+   ! important: the notice's own rule says by its id that it takes taps */
+body.resting,body.resting *{pointer-events:none!important}
+/* during that rest a tap falls on the page itself: two of them must not make an iPhone zoom in. Two fingers zoom as ever */
+html{touch-action:manipulation}
+
 /* a page drawn from what was read before waits for the server (ui/pages.js): a thin line, only when that takes longer than a moment */
 #view.asking::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:60;pointer-events:none;opacity:0;
   background:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:40% 100%;background-repeat:no-repeat;
