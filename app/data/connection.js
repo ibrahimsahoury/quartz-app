@@ -11,7 +11,7 @@
 //    connection.readYear() · inYear(id): the same connection for a page, in a closed year that he looks at; null is the open one
 //    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
 //    connection.readProgramFile(path): a file of the program itself, for the login page
-//    connection.askAssistant({ task, photo or text, choices }): what is read in a photo or a text
+//    connection.askAssistant({ task, photo, or sound and its sound_type, choices }): what is read in a photo, or heard in a recording
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
 //    connection.runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)

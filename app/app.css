@@ -210,6 +210,21 @@ input[type="date"]{position:relative}
 .qdate>input::-webkit-datetime-edit-month-field:focus,
 .qdate>input::-webkit-datetime-edit-year-field:focus{background:none;color:transparent}
 
+/* «تسجيل الطلبية»: a light while it records, what is left of the 3 minutes, and what was heard, which may be long (screens/spoken-lines.js) */
+.vc-status{font-weight:700;color:var(--fg)}
+.vc-live{display:inline-block;width:10px;height:10px;margin-inline-end:8px;border-radius:50%;background:var(--bad)}
+@media (prefers-reduced-motion:no-preference){.vc-live{animation:vc-breathes 1.2s ease-in-out infinite}}
+@keyframes vc-breathes{50%{opacity:.25}}
+.vc-clock{text-align:center;color:var(--muted)}
+.vc-clock b{font:700 26px/32px var(--f-num);color:var(--fg);font-variant-numeric:tabular-nums}
+.vc-heard{flex:none;max-height:124px;overflow-y:auto}
+.vc-miss ul{margin:0;padding-inline-start:20px}
+.vc-acts{display:flex;gap:8px}
+/* words that fit several items: he presses the one that he meant */
+.vc-row.asked{border-color:var(--warn);background:var(--warn-soft)}
+.vc-choices{display:flex;flex-wrap:wrap;gap:8px}
+.vc-choices .btn{white-space:normal}
+
 /* production: «مجموع الوزن (كغ)» stays inside its box on a narrow phone */
 .pr-cell small{font-size:min(12px,2.7vw);white-space:nowrap}
 
