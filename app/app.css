@@ -205,10 +205,6 @@ button.card .cbody{width:100%}
 
 /* the calendar's icon stays inside its own box in every window */
 input[type="date"]{position:relative}
-/* the day written over the box is the only one seen, also while he types it on a computer */
-.qdate>input::-webkit-datetime-edit-day-field:focus,
-.qdate>input::-webkit-datetime-edit-month-field:focus,
-.qdate>input::-webkit-datetime-edit-year-field:focus{background:none;color:transparent}
 
 /* «تسجيل الطلبية»: a light while it records, what is left of the 3 minutes, and what was heard, which may be long (screens/spoken-lines.js) */
 .vc-status{font-weight:700;color:var(--fg)}

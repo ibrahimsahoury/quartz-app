@@ -38,8 +38,12 @@
    ────────────────────────────────────────────────────────────────── */
 label,.lbl,.lbl-t,.sl-lbl,.sl-flbl,.nv-elbl{font-size:13px;line-height:21px;color:var(--fg)}
 .opt-t{font-size:inherit;font-weight:700;color:inherit}
-:is(#view,#modal-root,.locked-screen) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;
-  background-color:var(--surface);font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px;text-align:start}
+:is(#view,#modal-root,.locked-screen) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){border:1px solid var(--edge-line);border-radius:13px;
+  background-color:var(--surface);font-family:var(--f-field);font-size:16px;font-weight:500;text-align:start}
+/* Every box of one line is 48px high on every phone, whatever its kind. ! The iPhone's browser gives a box to type in the font's own line, 34px here, when
+   the look asks for a lower one: with a line of 26px such a box was 56px high there, beside lists of 48. So the line is the font's own */
+:is(#view,#modal-root,.locked-screen) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select){height:48px;padding:6px 14px;line-height:34px}
+:is(#view,#modal-root,.locked-screen) textarea{min-height:48px;padding:10px 14px;line-height:26px}
 :is(#view,#modal-root,.locked-screen) input:is([inputmode=numeric],[inputmode=decimal],[type=number],[type=tel],.ltr,[dir=ltr]){text-align:right}
 textarea{resize:none!important}
 :is(#view,#modal-root,.locked-screen) :is(input,textarea)[readonly],.sl-ro{background-color:var(--surface-2);color:#704a3e;border-color:var(--edge-line)}
@@ -49,8 +53,9 @@ input::placeholder,textarea::placeholder{color:#704a3e;opacity:1}
 .sl-picker,.sl-ro{min-height:48px;padding:10px 14px;border:1px solid var(--edge-line);border-radius:13px;font-family:var(--f-field);font-size:16px;font-weight:500;line-height:26px}
 .sl-picker.unset{font-weight:500}
 .sl-picker :is(.fi,.ic){width:21px;height:21px;color:var(--fg)}
-/* the list and date boxes: the look's own arrow and calendar, on the left */
-select{appearance:none;-webkit-appearance:none}
+/* the list and date boxes: the look's own arrow and calendar, on the left. ! Without this the iPhone draws a date box in its own way: it adds our
+   padding to the width that the box is given, so the box left its card and lay over the one beside it */
+select,input[type=date]{appearance:none;-webkit-appearance:none}
 :is(#view,#modal-root,.locked-screen) select{padding-left:44px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23442a24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:left 14px center;background-size:21px}
