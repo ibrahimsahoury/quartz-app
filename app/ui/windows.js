@@ -3,7 +3,8 @@
 //
 //  Owner's rules kept here: a window closes only by its buttons (a tap outside shakes it), closing a changed form asks
 //  first, every delete asks twice, and the notice stays until he presses «حسناً».
-//  ! The second tap of a double tap answers nothing: what a tap made live takes no tap for a moment (ui/double-tap.js).
+//  ! The second tap of a double tap answers nothing: what a tap made live takes no tap for a moment, and nor does a window or a notice
+//    that comes up, before he could see it (ui/double-tap.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. A WINDOW
@@ -15,7 +16,8 @@
 // ══════════════════════════════════════════════════════════════════════
 import { tellFailure, whileWanted } from '../data/connection.js';
 import { listenToSilence } from '../data/patient-fetch.js';
-import { restAfterTap } from './double-tap.js';
+import { restAfterTap, restAsNew } from './double-tap.js';
+import { contentOf } from './form-content.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
 
@@ -38,13 +40,18 @@ function shake(element) {
   shaking.set(element, setTimeout(() => element.classList.remove('nudge'), SHAKE_MS));
 }
 
+// Of the windows only the one on top takes a tap and the keyboard.
+function letTopWork(windows) {
+  windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
+}
+
 // Only the window on top is worked with: what is under it takes neither a tap nor the keyboard.
 function holdWhatIsUnder(root) {
   const windows = [...root.children];
   for (const part of document.querySelectorAll('.app, .tabbar')) {
     part.inert = windows.length > 0;
   }
-  windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
+  letTopWork(windows);
   document.body.classList.toggle('locked', windows.length > 0);
   restAfterTap();
   if (windows.length === 0) {
@@ -66,6 +73,7 @@ function openLayer(content, look = '') {
   const root = document.getElementById('modal-root');
   root.append(layer);
   holdWhatIsUnder(root);
+  restAsNew();   // also one that no tap opened: a finger on its way to the page would land on it before he has seen it
   document.dispatchEvent(new Event(OPENED));
 
   // Another window may have opened over this one: then the keyboard stays there.
@@ -111,6 +119,8 @@ export function shakeTopWindow() {
   }
 }
 
+// Called when another page opens (ui/pages.js). ! The new page rests with it, as under any window that closed: the second tap of a
+// double tap on a tile presses nothing in the page that the first one opened.
 export function closeAllWindows() {
   const root = document.getElementById('modal-root');
   root.replaceChildren();
@@ -133,8 +143,9 @@ const LONGEST_WORK_MS = 30 * 1000;
 // Opens a form. fields: html`…`; onSave(form) saves; it may throw an ActionError, which is shown, or return false: both keep
 // the form open. actions: {name: (button, form, close) => …} for data-act buttons inside; an ActionError is shown too.
 // buttons: [{act, label, look, isDisabled}] more of them beside the saving one. size: 'sm', '', 'lg' or 'xl'. saveLabel '' = nothing to save, only a
-// choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes;
-// false keeps it open. isPaper: nothing in it can be changed, and its main button makes a file of it: he may read on and close it meanwhile. → the <form>
+// choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes (typed in, or
+// holding something else than before the first button inside it was pressed: ui/form-content.js); false keeps it open.
+// isPaper: nothing in it can be changed, and its main button makes a file of it: he may read on and close it meanwhile. → the <form>
 export function openForm({ title, headline = null, fields, onSave, actions = {}, buttons = [], size = '', classes = '',
   saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges, isPaper = false }) {
   const { layer, close } = openLayer(html`
@@ -149,11 +160,13 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
       </form>
     </div>`);
   const form = layer.querySelector('form');
-  let isChanged = false;
+  let isTyped = false;       // he typed or ticked something
+  let heldBefore = null;     // what the form held before he pressed the first button inside it; null: none was pressed
+  const isChanged = () => isTyped || (heldBefore !== null && contentOf(form) !== heldBefore);
 
   form.addEventListener('input', (event) => {
     if (event.target.type !== 'search') {   // looking for something changes nothing
-      isChanged = true;
+      isTyped = true;
     }
     showFormError(form, '');
   });
@@ -175,11 +188,11 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
     if (button.dataset.act === 'toggle-pin') {
       togglePin(button);
     } else if (button.dataset.act === 'close-form') {
-      if (saveLabel === '' || isPaper || !isChanged || await askToClose()) {
+      if (saveLabel === '' || isPaper || !isChanged() || await askToClose()) {
         close();
       }
     } else {
-      isChanged = true;
+      heldBefore ??= contentOf(form);
       await runOnce(button, () => runInForm(form, () => actions[button.dataset.act](button, form, close)));
     }
   });
@@ -441,10 +454,13 @@ function showNotice(text, look, mark) {
 }
 
 // The program is going from this phone: everything leaves the screen but what he has not read yet, e.g. the number of what he saved in this second.
-// → a promise: he read it
+// ! What stays must be worked with: a news window that stood under another one took no tap, and with that one gone nothing on the
+// screen would ever take one. → a promise: he read it
 export function leaveOnlyNews() {
   const root = document.getElementById('modal-root');
   root.replaceChildren(...root.querySelectorAll(`.${NEWS}`));
+  letTopWork([...root.children]);
+  root.lastElementChild?.querySelector('.sacts button')?.focus();
   document.querySelectorAll('.app, .tabbar').forEach((part) => { part.hidden = true; });
   return allRead;
 }
@@ -455,7 +471,7 @@ function drawNotice(text, look, mark) {
   root.innerHTML = html`<div class="qnotice ${look}" role="status"><span class="qn-ic" aria-hidden="true">${mark}</span>
     <span class="qn-tx">${wholeNumbers(text)}</span><button type="button" class="btn primary qn-ok" aria-label="حسناً"></button></div>`.text;
   root.classList.add('qn-block');
-  restAfterTap();
+  restAsNew();
   const button = root.querySelector('button');
   button.focus();
   return new Promise((wasRead) => {

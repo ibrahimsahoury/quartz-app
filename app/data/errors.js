@@ -63,6 +63,11 @@ export class ActionError extends Error {
 
 export const stillChanging = () => new ActionError('تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.', false, CHANGING);
 
+// What he reads in place of a save when an earlier one like it stands saved and its answer never came: he looks at that one first, and
+// only his next press saves this one. names: how he reads what was saved, e.g. ['طلب المبيعات رقم 12']
+export const earlierSaved = (names) => new ActionError(
+  `محاولتك السابقة حُفظت ولم يصلك ردها: ${names.join('، ')}. راجعها أولاً، وإن كانت هذه غيرها فاحفظ مرة ثانية.`, false, EARLIER_SAVED);
+
 // What failed, told with show(text). Anything but an ActionError is a mistake in the program: he reads that it did not work, and it is
 // thrown on, so it stays visible among the browser's errors.
 export function tellFailure(error, show) {

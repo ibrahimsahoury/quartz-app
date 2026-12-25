@@ -6,6 +6,9 @@
 //
 //  ! When he sends something else of the same kind, e.g. the same cheque photographed again, nobody can tell whether it is the same thing.
 //    So the database says first what became of the one before it, and he reads that it was saved: settle().
+//  ! Two may use one phone, and the list is the phone's. Each sending says whose it is, and nobody's work looks at another one's: the
+//    database's question would close a sending of the other one that has not arrived yet, in the asker's name (public.what_became_of),
+//    and the other one's draft could never be saved after that.
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
 import { hashOf } from './hash.js';
@@ -44,24 +47,30 @@ const NAMES = {
 const markOf = (name, { request_id: _id, ...values }) => hashOf([name, values]);
 
 // storage: phone-memory.js, so closing the program in the middle changes nothing
-export function createUnanswered(storage, now = Date.now) {
-  // [{ name, mark, requestId, sentAt }]
+// whose(): the id of whoever is signed in on this phone now, or null when that is not known (then every sending counts as his, as it
+//   did before the list knew whose they are)
+export function createUnanswered(storage, now = Date.now, whose = () => null) {
+  // [{ name, mark, requestId, sentAt, by }], everybody's. by: whose sending it is; one of the program before this says nothing
   const readList = () => JSON.parse(storage.getItem(LIST_KEY) ?? '[]').filter(({ sentAt }) => now() - sentAt < FORGET_MS);
   const writeWithout = (requestIds, more = []) =>
     storage.setItem(LIST_KEY, JSON.stringify([...readList().filter((sent) => !requestIds.includes(sent.requestId)), ...more]));
+
+  // Only a sending that is known to be somebody else's is not his
+  const isHis = (sent, me) => me === null || sent.by === undefined || sent.by === null || sent.by === me;
+  const readHis = () => readList().filter((sent) => isHis(sent, whose()));
 
   return {
     // → { mark, requestId }: the id to send it with, which is an old one when it was sent before without an answer
     async identify(name, values) {
       const mark = await markOf(name, values);
-      const sameOne = readList().find((sent) => sent.mark === mark && isYoung(sent.sentAt, SAME_MS, now()));
+      const sameOne = readHis().find((sent) => sent.mark === mark && isYoung(sent.sentAt, SAME_MS, now()));
       return { mark, requestId: sameOne?.requestId ?? values.request_id };
     },
 
     // Before sending: what became of the others like it that got no answer? askWhatBecameOf(requestId): the database's what_became_of()
     // → the names of those that were saved, each told once. e.g. ['الدفعة المقدمة رقم 3']
     async settle(name, requestId, askWhatBecameOf) {
-      const others = NAMES[name] === undefined ? [] : readList().filter((sent) => sent.name === name && sent.requestId !== requestId);
+      const others = NAMES[name] === undefined ? [] : readHis().filter((sent) => sent.name === name && sent.requestId !== requestId);
       const known = [];
       for (const other of others) {
         known.push({ requestId: other.requestId, ...await askWhatBecameOf(other.requestId) });
@@ -85,7 +94,7 @@ export function createUnanswered(storage, now = Date.now) {
 
     // Sends it with send(). It stays written down until an answer comes: after that the next one like it is another one.
     async sendOnce(name, { mark, requestId }, send) {
-      writeWithout([requestId], [{ name, mark, requestId, sentAt: now() }]);
+      writeWithout([requestId], [{ name, mark, requestId, sentAt: now(), by: whose() }]);
       try {
         const answer = await send();
         writeWithout([requestId]);

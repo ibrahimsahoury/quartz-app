@@ -2,13 +2,13 @@
 //  📄 app/data/connection.js — the app's one door to the database: signing in, reading rows, running actions.
 //
 //  The screens never talk to Supabase themselves. They get a `connection` made here:
-//    connection.logIn(username, pin, iconLook) · letPhoneIn(username, pin, code) · logOut() · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
+//    connection.logIn(username, pin, iconLook) · letPhoneIn(username, pin, code) · logOut(its) · createOwner(…) · askNewPin(…) · newPinState(…) · chooseNewPin(…)
 //    connection.numberToSign() · logInWithPasskey(signed): with the face or the finger (passkey.js) · checkMyPin(pin) · changeMyPin(old, new)
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
 //    connection.isSignedIn() · readAccount(): who is signed in · readAccountNow(): the same, with the server's moment (memory.js)
 //    connection.readRows(source, options) · readRowsOf(source, column, ids, options)
-//    connection.readYear() · inYear(id): the same connection for a closed year that he looks at; null is the open one
+//    connection.readYear() · inYear(id): the same connection for a page, in a closed year that he looks at; null is the open one
 //    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
 //    connection.readProgramFile(path): a file of the program itself, for the login page
 //    connection.askAssistant({ task, photo or text, choices }): what is read in a photo or a text
@@ -17,6 +17,8 @@
 //    connection.runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
 //    connection.whatBecameOf(name, requestId): of one sending that got no answer → { was, name } (unanswered.js, askAbout)
 //  Every failure is an ActionError whose message can be shown to the employee as it is (errors.js).
+//  ! What was asked for a session that is gone meanwhile ends without a word, but what a save answered (own-session.js). A page's
+//    connection (inYear) belongs to the session it was made in: what the page asks in a later one is not sent.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. THIS PHONE
@@ -28,9 +30,10 @@
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
 import {
-  ActionError, CHANGED_TEXT, databaseError, EARLIER_SAVED, GONE_TEXT, NO_INTERNET_TEXT, readableError, REASONS, stillChanging,
+  ActionError, CHANGED_TEXT, databaseError, earlierSaved, GONE_TEXT, NO_INTERNET_TEXT, readableError, REASONS, stillChanging,
 } from './errors.js';
 import { hashOfBytes } from './hash.js';
+import { createOwnSession } from './own-session.js';
 import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
 import { createUnanswered } from './unanswered.js';
 
@@ -150,14 +153,17 @@ async function changeMyPin(supabase, storage, oldPin, newPin) {
   return answer;
 }
 
+// its: the mark of the session that ends (session.js). ! That one only: the one that another window of this phone began meanwhile stays.
 // ! Closes the session in the database first. Without internet it is still forgotten on this phone.
-async function logOut(supabase, session, storage) {
-  forgetLock(storage);
-  const { error } = await supabase.rpc('log_out');
-  if (error) {
-    console.error(error);
+async function logOut(supabase, session, storage, its) {
+  if (session.keepsOther(its)) {
+    return;
   }
-  await session.end();
+  forgetLock(storage);
+  // ! log_out carries the token that the phone keeps by then: a due one is renewed first, and he may sign in from another window meanwhile.
+  const closeIt = () => (session.keepsOther(its) ? { error: null } : supabase.rpc('log_out'));
+  await session.accessToken().then(closeIt).then(({ error }) => error && console.error(error)).catch(console.error);
+  await session.end(its);
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -329,8 +335,7 @@ async function runAction(supabase, { unanswered, doOnce }, name, values = {}, mo
   const { mark, requestId } = await unanswered.identify(name, values);
   const savedBefore = await unanswered.settle(name, requestId, (otherId) => askDatabase(supabase, 'what_became_of', { for_request_id: otherId }));
   if (savedBefore.length > 0) {
-    throw new ActionError(`محاولتك السابقة حُفظت ولم يصلك ردها: ${savedBefore.join('، ')}. راجعها أولاً، وإن كانت هذه غيرها فاحفظ مرة ثانية.`,
-      false, EARLIER_SAVED);
+    throw earlierSaved(savedBefore);
   }
   const headers = { [CONTENT_HEADER]: mark, ...said };
   return unanswered.sendOnce(name, { mark, requestId }, () => askDatabase(supabase, name, { ...values, request_id: requestId }, headers));
@@ -411,41 +416,56 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
   const askLogin = (body) => askLoginServer(supabase, body).then(({ result }) => result);
   const forgottenPin = (action, username, more = {}) => askLogin({ action, username, device_token: deviceToken(storage), ...more });
 
-  const once = { unanswered: createUnanswered(storage), doOnce: createDoneOnce() };
+  const once = { unanswered: createUnanswered(storage, Date.now, session.subject), doOnce: createDoneOnce() };   // the list knows whose each sending is
+  const own = createOwnSession();   // a session's questions end with it; not asked of what needs no session, nor of who is signed in
+  const signIn = (who) => logIn(supabase, session, storage, deviceLabel, who);   // who: as logIn() takes it
 
-  // The rows and the actions, of the open year or of the closed one that he looks at
-  function rowsOfYear(yearId) {
+  // What is asked for whoever is signed in: the rows and the actions of the open year (null) or of the closed one that he looks at, and
+  // what belongs to no year. asked: { reading, saving } of own-session.js: the phone's own, or those of a page (ofNow)
+  function questionsOf(asked, yearId) {
     const rows = yearId === null ? supabase : withYear(supabase, yearId);
     const isHis = (query) => (yearId === null ? query.is('closed_at', null) : query.eq('id', yearId));
     return {
       // the row of business_years that every page works with
-      readYear:   async () => {
+      readYear:   () => asked.reading(async () => {
         const [year] = await readRows(rows, 'business_years', { columns: YEAR_COLUMNS, filter: isHis });
         if (year === undefined) {
           throw new ActionError(YEAR_GONE_TEXT);
         }
         return year;
-      },
-      readRows:   (source, options) => readRows(rows, source, options),
-      readRowsOf: (source, column, ids, options) => readRowsOf(rows, source, column, ids, options),
-      readMoment: () => readMoment(rows),
+      }),
+      readRows:   (source, options) => asked.reading(() => readRows(rows, source, options)),
+      readRowsOf: (source, column, ids, options) => asked.reading(() => readRowsOf(rows, source, column, ids, options)),
+      readMoment: () => asked.reading(() => readMoment(rows)),
       // moment: what the page of a save says (data/said-moment.js)
-      saveRow:    (table, row, moment) =>
-        (row.id === undefined ? addRow(rows, once.unanswered, table, row, moment) : changeRow(rows, once.doOnce, table, row, moment)),
-      deleteRow:  (table, record, moment) => deleteRow(rows, once.doOnce, table, record, moment),
-      runAction:  (name, values, moment) => runAction(rows, once, name, values, moment),
+      saveRow:    (table, row, moment) => asked.saving(() =>
+        (row.id === undefined ? addRow(rows, once.unanswered, table, row, moment) : changeRow(rows, once.doOnce, table, row, moment))),
+      deleteRow:  (table, record, moment) => asked.saving(() => deleteRow(rows, once.doOnce, table, record, moment)),
+      // ! an action may save: what it answers is told also when his session is gone by then
+      runAction:  (name, values, moment) => asked.saving(() => runAction(rows, once, name, values, moment)),
+      changeMyPin:  (oldPin, newPin) => asked.saving(() => changeMyPin(supabase, storage, oldPin, newPin)),
+      // The code that reached the owner's email. → 'ok' or 'wrong'
+      saveEmail:    (code) => asked.saving(() => askLogin({ action: 'save_email', code })),
+      whatBecameOf: (name, requestId) => asked.reading(
+        () => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id }))),
+      uploadPhoto:  (folder, blob) => asked.saving(() => uploadPhoto(supabase, folder, blob)),
+      photoAddresses: (paths) => asked.reading(() => photoAddresses(supabase, paths)),
+      askAssistant: (question) => asked.reading(() => askServer(supabase, 'assistant', question).then(({ answer }) => answer)),
+      readPushKey:  () => asked.reading(() => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key)),
     };
   }
 
   const connection = {
     // iconLook: which look the icon has that he signs in from; undefined in a browser
-    logIn:        (username, pin, iconLook) => logIn(supabase, session, storage, deviceLabel, { action: 'login', username, pin, icon_look: iconLook }),
-    letPhoneIn:   (username, pin, code) => logIn(supabase, session, storage, deviceLabel, { action: 'let_phone_in', username, pin, code }),
-    logOut:       () => logOut(supabase, session, storage),
+    logIn:        (username, pin, iconLook) => signIn({ action: 'login', username, pin, icon_look: iconLook }),
+    letPhoneIn:   (username, pin, code) => signIn({ action: 'let_phone_in', username, pin, code }),
+    // ! his session ends for this phone in the moment he presses, not when the server has answered
+    logOut:       (its = session.mark()) => { own.begin(); return logOut(supabase, session, storage, its); },
+    sessionMark:  () => session.mark(),   // which session the phone keeps now (session.js)
+    keepsOtherSession: (its) => session.keepsOther(its),   // another one by now than the one with this mark?
     numberToSign: () => askLoginServer(supabase, { action: 'passkey_challenge' }).then(({ challenge }) => challenge),
-    logInWithPasskey: (signed) => logIn(supabase, session, storage, deviceLabel, { action: 'passkey_login', ...signed }),
+    logInWithPasskey: (signed) => signIn({ action: 'passkey_login', ...signed }),
     checkMyPin:   (pin) => checkMyPin(supabase, storage, pin),
-    changeMyPin:  (oldPin, newPin) => changeMyPin(supabase, storage, oldPin, newPin),
     hasOwner:     () => askLogin({ action: 'has_owner' }).then((answer) => answer === 'yes'),
     isProgramStopped: () => askLogin({ action: 'is_program_stopped' }).then((answer) => answer === 'yes'),
     offerLook:    () => offerLook(supabase, storage),
@@ -456,21 +476,19 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     chooseNewPin: (username, newPin) => forgottenPin('choose_new_pin', username, { new_pin: newPin }),
     // The owner's email. → 'sent', 'wrong', 'locked' (his PIN), 'address_refused' or 'too_soon'
     sendEmailCode: (email, pin) => askLogin({ action: 'send_email_code', email, pin }),
-    // → 'ok' or 'wrong'
-    saveEmail:    (code) => askLogin({ action: 'save_email', code }),
     // The code that reached him, and the PIN he wants. → 'ok', 'wrong' or 'locked'
     recover:      (username, code, newPin) => forgottenPin('recover', username, { code, new_pin: newPin, device_label: deviceLabel }),
     // did somebody sign in on this phone before, and not sign out? The database still decides if his session is good
     isSignedIn:   () => session.isKept(),
     readAccount:  async () => (await readAccountNow(supabase, session)).account,
     readAccountNow: () => readAccountNow(supabase, session),
-    ...rowsOfYear(null),
-    inYear:       (yearId) => ({ ...connection, ...rowsOfYear(yearId) }),
-    whatBecameOf: (name, requestId) => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id })),
-    uploadPhoto:  (folder, blob) => uploadPhoto(supabase, folder, blob),
-    photoAddresses: (paths) => photoAddresses(supabase, paths),
-    askAssistant: (question) => askServer(supabase, 'assistant', question).then(({ answer }) => answer),
-    readPushKey:  () => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key),
+    ...questionsOf(own, null),
+    // ! For a page that is made now (data/memory.js): it belongs to the session of this moment. What it asks in a later one is not sent,
+    // nor is who is signed in: the next one's account is no answer about its own employee (data/delivery-outbox.js)
+    inYear:       (yearId) => {
+      const its = own.ofNow();
+      return { ...connection, ...questionsOf(its, yearId), readAccount: () => its.reading(connection.readAccount) };
+    },
     readProgramFile: (path) => readProgramFile(supabase, path),
   };
   return connection;

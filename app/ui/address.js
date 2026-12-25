@@ -41,7 +41,10 @@
 //    this range it is taken like a pressed notification: the window stays with what he typed, and that entry's page opens when he
 //    closes it.
 //  The program's own move to another page (pages.goTo) changes the address through moveAddressTo(), so that its entry has its number
-//  before anybody is told; the page itself is shown by ui/pages.js.
+//  before anybody is told; the page itself is shown by ui/pages.js. A link of the program's own (a tab of the bar, <a href="#stock">)
+//  is such a move too, never the browser's: followed by the browser its entry would come from outside, and where its making does not
+//  change the length of the history (it takes the place of the entry that the program left ahead after a window; the history is
+//  full) a range of its own began there, so that a step onto the entries before it was taken for a pressed notification.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT AN ENTRY SAYS
@@ -188,9 +191,11 @@ export function followAddress({ pages, shownAddress, openAddress }) {
   }
 
   // A window is open on an entry that the program was opened on: the program's own entry goes on top, and takes the back button's step.
+  // ! Only where he stands on the PAGE's entry. A window that opens while the program's answer to his back press is under way finds
+  //   him on the entry before the page's: an entry on top of that one would drop the page's own, and the address would say another page.
   function coverFirstEntry() {
-    if (!isOnFirstEntry()) {
-      return;   // a step back from here stays in the program, or he stands on the program's own entry already
+    if (!isOnFirstEntry() || standAt !== pageAt) {
+      return;   // a step back from here stays in the program, he stands on the program's own entry already, or off the page's entry
     }
     standAt += 1;
     pageAt = standAt;
@@ -353,7 +358,27 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     lengthBefore = history.length;
   }
 
+  // He pressed a link of the program's own (the header says why the browser must not follow it).
+  // ! Under a window, where a browser does not hold what lies under it, a link is no way around the window's button: the window
+  //   shakes, and the link's page waits like a pressed notification's.
+  function onLinkPressed(event) {
+    const link = event.target.closest('a[href^="#"]');
+    const isPlainPress = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+    if (link === null || !isPlainPress || event.defaultPrevented) {
+      return;   // no link of the program's, or a press that asks the browser for another tab or window: the browser's own
+    }
+    event.preventDefault();
+    const address = link.getAttribute('href').slice(1);
+    if (isWindowOpen()) {
+      shakeTopWindow();
+      keepWaiting(address);
+    } else if (address !== shownAddress()) {
+      pages.goTo(address);
+    }
+  }
+
   window.addEventListener('popstate', onLanding);
+  document.addEventListener('click', onLinkPressed);
   whenWindowOpens(coverFirstEntry);
   // ! The step is asked for in the very turn of his press on the window's button, never by a timer (the header says why).
   whenWindowsClose(() => stepOffOwnEntry().then(() => setTimeout(afterWindows, 0)));

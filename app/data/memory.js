@@ -24,6 +24,7 @@
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
 import { ActionError, stillChanging, whileWanted } from './errors.js';
+import { createPhotoAddresses } from './photo-addresses.js';
 import { questionOf, READING } from './questions.js';
 import { createSaidMoments, momentOf } from './said-moment.js';
 
@@ -32,7 +33,6 @@ import { createSaidMoments, momentOf } from './said-moment.js';
 // ──────────────────────────────────────────────────────────────────────
 const MAX_AGE_MS       = 60 * 60 * 1000;     // what is older is read anew before it is shown
 const MAX_LETTERS      = 20 * 1000 * 1000;   // of all answers together: then the one that was used longest ago goes
-const PHOTO_ADDRESS_MS = 50 * 60 * 1000;     // the address of a photo works for an hour (connection.js)
 const MOST_TRIES       = 5;
 
 // The same limit for what stands on an open page, and for a file, while the server can't be asked. readAt: of a reading (readingOf)
@@ -54,7 +54,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   //              trueAt: the moments at which this text was surely true }
   const answers = new Map();          // the one used last at the end
   const onTheirWay = new Map();       // question → { step, moment, answering: the promise of its answer }
-  const photoAddresses = new Map();   // path → { address, askedAt }
+  const photos = createPhotoAddresses({ connection: programConnection, now });   // the addresses of photos, kept while they work
   let letters = 0;
   let timesForgotten = 0;
   let moment = null;                  // the last one that the server told
@@ -125,41 +125,12 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     return asked !== undefined && accepts(asked) ? asked.answering : ask(question, askServer);
   }
 
-  const isAddressKnown = (path) => photoAddresses.has(path) && isYoung(photoAddresses.get(path).askedAt, PHOTO_ADDRESS_MS, now());
-
-  // A photo keeps its address for as long as that works, so the phone doesn't fetch the photo again. → Map of path → address
-  async function addressesOf(paths) {
-    const askedAt = now();
-    const missing = paths.filter((path) => !isAddressKnown(path));
-    for (const [path, address] of await programConnection.photoAddresses(missing)) {
-      photoAddresses.set(path, { address, askedAt });
-    }
-    return new Map(paths.filter((path) => photoAddresses.has(path)).map((path) => [path, photoAddresses.get(path).address]));
-  }
-
-  // A photo that could not be loaded (ui/lost-photo.js): the address that is kept for it may have died before its time. The server is
-  // asked for another one, and only its answer changes what is kept: the page that is opened next is given the address that works,
-  // and asks for nothing. ! Without internet the question fails and the kept address stays: the photo did not load for that same
-  //   reason, and a page that opens from what the phone kept needs the address.
-  // → the new address, or null: the server has no such photo
-  async function freshPhotoAddress(path) {
-    const askedAt = now();
-    const asked = new Map(await programConnection.photoAddresses([path]));
-    const address = asked.get(path) ?? null;
-    if (address === null) {
-      photoAddresses.delete(path);
-    } else {
-      photoAddresses.set(path, { address, askedAt });
-    }
-    return address;
-  }
-
   // Somebody else signs in, or his permissions changed.
   function forget() {
     timesForgotten += 1;
     answers.clear();
     onTheirWay.clear();
-    photoAddresses.clear();
+    photos.forget();
     letters = 0;
   }
 
@@ -285,17 +256,17 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
   // runAction(name, values, moment): moment is of the thing itself when it keeps one (a delivery kept on the phone says the moment of the
   // list that it was counted on, delivery-outbox.js); without one a save says what stands in the page.
   function connectionThrough(connection, yearId, answerTo) {
-    const said = () => saidMoments.saidThrough(connection);
-    const saveAction = saving((name, values, moment = said()) => connection.runAction(name, values, moment));
+    const send = (save, ownMoment) => saidMoments.sendThrough(connection, save, ownMoment);   // save(the moment that it says)
+    const saveAction = saving((name, values, moment) => send((said) => connection.runAction(name, values, said), moment));
     return {
       ...connection,
       readRows:   (source, options) => answerTo(questionOf(yearId, source, options), () => connection.readRows(source, options)),
       readRowsOf: (source, column, ids, options) =>
         answerTo(questionOf(yearId, source, options, column, ids), () => connection.readRowsOf(source, column, ids, options)),
       readYear:   () => answerTo(JSON.stringify([yearId, 'year']), connection.readYear),
-      photoAddresses: addressesOf,
-      saveRow:    saving((table, row) => connection.saveRow(table, row, said())),
-      deleteRow:  saving((table, record) => connection.deleteRow(table, record, said())),
+      photoAddresses: photos.addressesOf,
+      saveRow:    saving((table, row) => send((said) => connection.saveRow(table, row, said))),
+      deleteRow:  saving((table, record) => send((said) => connection.deleteRow(table, record, said))),
       runAction: (name, values, moment) => (READING.includes(name)
         ? answerTo(JSON.stringify([yearId, name, values]), () => connection.runAction(name, values))
         : saveAction(name, values, moment)),
@@ -373,29 +344,33 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     const answerTo = (question, askServer) => plainly(async () => JSON.parse((await ask(question, askServer)).text));
 
     // The connection that a load is given: what it asks through it is answered, and compared, by that load's own reading, and by no other.
+    // It says whether that load may ask the server (mayAsk): one that may not reads what the phone keeps, and waits for no answer.
     // ! It must not outlive its load: what a button or a window asks later goes through the page's connection. A screen that kept this one
     // would ask a reading that nobody compares any more (and, for a kept one, read "not kept" on his screen): so it is refused, loudly.
     function boundTo(reading) {
       const endedError = (asked) => new Error(`asked after its load ended: ${asked}`);
       const answer = (question, askServer) => (reading.isEnded ? Promise.reject(endedError(question)) : answerIn(reading, question, askServer));
       const bound = connectionThrough(connection, yearId, answer);
+      bound.mayAsk = reading.mayAsk;
       bound.atOneMoment = (part) => part(bound);
       bound.photoAddresses = async (paths) => {
         if (reading.isEnded) {
           throw endedError('the address of a photo');
         }
-        if (!reading.mayAsk && !paths.every(isAddressKnown)) {
+        if (!reading.mayAsk && !paths.every(photos.isKnown)) {
           throw new Error('not kept: the address of a photo');
         }
-        return addressesOf(paths);
+        return photos.addressesOf(paths);
       };
       return bound;
     }
 
     // Runs a load: every question of it is answered, and compared, by its own reading (boundTo). So the loads of a page run side by side
     // (another choice of a report, another record, the comparison after drawing, while the first answer waits at the server): none is
-    // answered by another, and none waits for another. One whose reading may not ask the server (knowing) waits for nobody: what he saw
-    // before is there at once, also while a load of this page that asks waits for the server.
+    // answered by another, and here none waits for another. One whose reading may not ask the server (knowing) asks nobody.
+    // ! A page may still run those of its own loads that ask one after the other: the four sheets do (screens/sheet-page.js, readInTurn).
+    //   There a load that asks waits behind an older one that asks, until its answer comes or the silent server is given up
+    //   (patient-fetch.js). A knowing load waits for nobody there either: the sheet runs it at once, out of turn (loadKept).
     // → as finish()
     async function runLoad(load, reading) {
       loadsRunning += 1;
@@ -440,7 +415,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         said: momentOf(used),   // what a save from the page says, once this stands in it
       };
 
-      async function isOtherNow() {
+      async function compareNow() {
         const [askedAt, step] = [now(), nextStep()];
         const isChanged = await isOther(used);
         if (!isChanged) {
@@ -448,6 +423,15 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
           saidMoments.compared(its, momentOf(used));
         }
         return isChanged;
+      }
+
+      // `comparing`: the comparison that is on its way. A save that the database would refuse again waits for it (said-moment.js).
+      function isOtherNow() {
+        const comparing = compareNow();
+        const ended = () => { its.comparing = its.comparing === comparing ? undefined : its.comparing; };
+        its.comparing = comparing;
+        comparing.then(ended, ended);
+        return comparing;
       }
 
       function take() {
@@ -471,7 +455,7 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
 
     const pageConnection = {
       ...connectionThrough(connection, yearId, answerTo),
-      photoAddresses: (paths) => plainly(() => addressesOf(paths)),
+      photoAddresses: (paths) => plainly(() => photos.addressesOf(paths)),
       read:      async (load) => readingOf(await findKept(load) ?? await readWhole(load)),
       // ! Not asking(isAny): after his save the page may take nothing that was asked before it. When he saved nothing since, the two
       // rules are one.
@@ -484,7 +468,9 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
     return pageConnection;
   }
 
-  return { connectionFor, forget, learnMoment, momentQuestion, freshPhotoAddress, hold: saidMoments.hold, release: saidMoments.release };
+  return {
+    connectionFor, forget, learnMoment, momentQuestion, freshPhotoAddress: photos.freshAddress, hold: saidMoments.hold, release: saidMoments.release,
+  };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

@@ -4,7 +4,8 @@
 //  Why not the one inside Supabase's library: without internet it goes on trying to renew for 25 seconds, for every request again, so a
 //  driver who signed in more than an hour ago waited a minute for his deliveries to open.
 //
-//    keep(tokens) after signing in · isKept() · accessToken(): what every request carries, or null · end(): closes it on Supabase too
+//    keep(tokens) after signing in · isKept() · accessToken(): what every request carries, or null · end(its): closes it on Supabase too
+//    mark(): which session the phone keeps now · keepsOther(mark): does it keep another one by now?
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
 
@@ -66,16 +67,35 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     return renewing;
   }
 
-  // Without internet it is still forgotten on this phone.
-  async function end() {
+  // What tells one session of this phone from the next one: the number that Supabase gave it, the same after every renewal.
+  // null when nobody is signed in.
+  function mark() {
     const kept = read();
-    forget();
-    if (kept !== null) {
-      await ask('logout?scope=local', { authorization: `Bearer ${kept.accessToken}` }, {}).catch(console.error);
-    }
+    return kept === null ? null : claimsOf(kept.accessToken).session_id;
   }
 
-  return { keep, accessToken, end, isKept: () => read() !== null };
+  // Does the phone keep a session by now that is not the one with this mark? Another window of this phone signed in meanwhile.
+  const keepsOther = (its) => read() !== null && mark() !== its;
+
+  // Ends the session with this mark; with no mark given, the one that the phone keeps now.
+  // ! That one only: the session that another window of this phone began meanwhile stays.
+  // Without internet it is still forgotten on this phone.
+  async function end(its = mark()) {
+    const kept = read();
+    if (kept === null || keepsOther(its)) {
+      return;
+    }
+    forget();
+    await ask('logout?scope=local', { authorization: `Bearer ${kept.accessToken}` }, {}).catch(console.error);
+  }
+
+  // Who is signed in on this phone: the account's id inside the kept token, or null when nobody is
+  function subject() {
+    const kept = read();
+    return kept === null ? null : claimsOf(kept.accessToken).sub;
+  }
+
+  return { keep, accessToken, end, mark, keepsOther, isKept: () => read() !== null, subject };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

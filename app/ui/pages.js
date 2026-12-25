@@ -1,5 +1,6 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/ui/pages.js — opens pages by their address (#customers), and keeps what stands on them true. Taps: ui/taps.js
+//  📄 app/ui/pages.js — opens pages by their address (#customers), and keeps what stands on them true. Taps: ui/taps.js ·
+//  the program's own moves to another address: ui/page-moves.js · what is kept about the page that stands there: ui/opened-page.js
 //
 //  A page is an object:
 //    load(recordId) reads what it needs from the database, and → a function that puts it into the page; #edit-order/5 gives it '5' (optional).
@@ -22,11 +23,13 @@ import { isYoung } from '../data/age.js';
 import { ActionError, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
 import { BEFORE_RESTORE } from '../data/errors.js';
 import { isTooOld } from '../data/memory.js';
-import { followAddress, isOnOwnEntry, keptState, leaveOwnEntry, moveAddressTo, ownStepLanding, takeOwnEntry } from './address.js';
+import { followAddress } from './address.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
 import { watchFinger } from './finger.js';
 import { html } from './html.js';
+import { openedPageAt } from './opened-page.js';
+import { createMoves } from './page-moves.js';
 import { failureBox, loadingBox } from './parts.js';
 import { rememberPressed } from './pressed.js';
 import { listenToTaps } from './taps.js';
@@ -46,14 +49,6 @@ const REFUSED_TITLE = 'لم يتم الإجراء';   // over a refusal that the
 
 // → a promise that ends after everything that the answer of this turn started has run, e.g. the screen's own telling of a refusal
 const afterThisTurn = () => new Promise((resolve) => { setTimeout(resolve); });
-
-// For a page that reads by itself, e.g. the login page and the list of deliveries. Its answers are those of a connection of data/memory.js.
-async function readPlainly(load) {
-  const take = await load();
-  const readAt = Date.now();
-  return { take, isOther: async () => false, readAt: () => readAt };
-}
-const READS_BY_ITSELF = { read: readPlainly, readTrue: readPlainly };
 
 // The server can't tell now: no internet, or others save all the time. It will later, so what stands on the page stays there.
 const canNotTellNow = (error) => error.isOffline === true || error.reason === CHANGING;
@@ -372,26 +367,6 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     return { comparing: compare(one, allowing) };
   }
 
-  const EMPTY = { reading: null, day: '', failure: null, old: null, isAfterHisSave: false, visit: null };
-  // before: what stands at this address already, or undefined: it stays there, and his tabs go on working, until the new answer is put in place
-  function pageAt(address, { page, connection = READS_BY_ITSELF, isTyped }, before = EMPTY) {
-    const [, recordId] = address.split('/');
-    const one = {
-      ...before, address, page, connection, isCompared: connection !== READS_BY_ITSELF && !isTyped, isTyped: isTyped === true,
-      opensAgain: false, doubts: 0, settled: null,
-    };
-    // bound: the connection of this load alone (memory.js), or undefined for a page that reads by itself
-    one.load = async (bound) => {
-      const day = todayText();
-      const take = await page.load?.(recordId, bound);
-      return () => {
-        one.day = day;
-        take?.();
-      };
-    };
-    return one;
-  }
-
   async function show(address, { isAfterHisSave = false } = {}) {
     const [name] = address.split('/');
     const found = findPage(name);
@@ -409,7 +384,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
         view.innerHTML = loadingBox.text;
       }
     }
-    const one = pageAt(address, found, isThere ? opened : undefined);
+    const one = openedPageAt(address, found, isThere ? opened : undefined);
     one.isAfterHisSave ||= isAfterHisSave;   // until what was read after it stands there
     if (one.visit === null) {
       one.visit = {};
@@ -462,38 +437,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   const openAddress = () => location.hash.slice(1);
   // The address of the page that stands here. ! Not always the one in the address bar: under an open window that one may change from outside.
   const shownAddress = () => (opened === null ? openAddress() : opened.address);
-  // The program's own move to another page.
-  // ! It shows the page itself, and doesn't wait for the address to tell: a move of the program is never taken for one from outside.
-  function goTo(address) {
-    const landing = ownStepLanding();
-    if (landing !== null) {   // the last window was just closed and the program steps off its own entry (ui/address.js):
-      landing.then(() => goTo(address));   // the page goes where that step lands, a few milliseconds later
-      return;
-    }
-    if (shownAddress() !== address && isOnOwnEntry()) {
-      takeOwnEntry(address);   // under a window on the program's own entry: the page takes that entry's place, and keeps its number
-    } else if (shownAddress() !== address) {
-      moveAddressTo(address);   // a new entry with the next number (ui/address.js)
-    }
-    show(address);
-  }
-
-  // The page of this address takes the place of the entry he stands on. → a promise: the page is shown
-  function showInstead(address) {
-    history.replaceState(keptState(), '', `#${address}`);
-    return show(address);
-  }
-
-  // Goes on to another address in place of this one, so the phone's back button doesn't come here again. → a promise: the page is shown
-  // ! Where nothing has to be waited for, the page takes its place in the caller's own turn, as ever: whoever goes on in his next line
-  //   (the bell over his first page, main.js) finds that page there. Only on the program's own entry, or while the program steps off it,
-  //   that step comes first (ui/address.js): otherwise the entry under it would keep this page's address.
-  function goInstead(address) {
-    if (ownStepLanding() === null && !isOnOwnEntry()) {
-      return showInstead(address);
-    }
-    return leaveOwnEntry().then(() => showInstead(address));
-  }
+  // The program's own moves to another address (ui/page-moves.js).
+  const { goTo, goInstead } = createMoves({ show, shownAddress });
 
   const pages = {
     current: null,
