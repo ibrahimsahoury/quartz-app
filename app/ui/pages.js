@@ -5,6 +5,7 @@
 //  A page is an object:
 //    load(recordId) reads what it needs from the database, and → a function that puts it into the page; #edit-order/5 gives it '5' (optional).
 //                   ! It changes nothing in the page by itself: that function is called when all that was read is known to belong together.
+//                   It answers false when the page keeps what stands in it, because that is newer (optional).
 //    render()       → html`…`
 //    onShown(view)  after it is on the screen (optional)
 //    onOpen()       he comes from another page: called before load() (optional)
@@ -28,20 +29,19 @@ import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
 import { watchFinger } from './finger.js';
 import { html } from './html.js';
-import { openedPageAt } from './opened-page.js';
+import { isFromBeforeRestore, openedPageAt } from './opened-page.js';
 import { createMoves } from './page-moves.js';
-import { failureBox, loadingBox } from './parts.js';
+import { failureBox, loadingBox, oldPageLine } from './parts.js';
 import { rememberPressed } from './pressed.js';
 import { listenToTaps } from './taps.js';
-import { clockText, todayText } from './text.js';
+import { todayText } from './text.js';
 import { closeAllWindows, explain, isWindowOpen, untilWindowsClose } from './windows.js';
+import { watchWriting } from './writing.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. SMALL PARTS
 // ──────────────────────────────────────────────────────────────────────
-const WRITES_ON_MS = 5000;     // so long after his last letter in a box of the page, or after he went into it, he is still writing
-const CHOOSES_ON_MS = 60_000;  // and so long he may still be looking for a day in its calendar, or for something in its list
-const LOOK_AGAIN_MS = 300;     // how often that is looked at
+const LOOK_AGAIN_MS = 300;     // how often it is looked at whether he still writes, or has a window open
 // After how long is a page that stands there compared with the server again: while it stays open, and when he comes back to the program
 const COMPARE_OPEN_MS = 5 * 60 * 1000;
 const COMPARE_BACK_MS = 30 * 1000;
@@ -53,10 +53,6 @@ const afterThisTurn = () => new Promise((resolve) => { setTimeout(resolve); });
 // The server can't tell now: no internet, or others save all the time. It will later, so what stands on the page stays there.
 const canNotTellNow = (error) => error.isOffline === true || error.reason === CHANGING;
 
-// Over a page that could not be compared with the server. e.g. «لا يوجد اتصال بالإنترنت. … ما تراه وصل إلى هاتفك الساعة 3:20 م.»
-const oldPageLine = ({ error, readAt }) => html`<p class="old-page" role="status">${error.message}
-  ما تراه وصل إلى هاتفك الساعة <bdi dir="rtl">${clockText(readAt)}</bdi>.</p>`;
-
 // ──────────────────────────────────────────────────────────────────────
 //  2. THE PAGES
 // ──────────────────────────────────────────────────────────────────────
@@ -66,13 +62,13 @@ const oldPageLine = ({ error, readAt }) => html`<p class="old-page" role="status
 // beforeShowing(): checked while the page loads; it throws when the page may not be shown any more. → true when what he may do is not as before
 export function createPages({ view, findPage, beforeShowing, onShown }) {
   const untilTapEnds = watchFinger();   // ! before everything that is drawn by itself: his tap would fall on nothing
+  const isWriting = watchWriting(view);
   let shownName = '';
   let waitingTaps = 0;
   let waitingPapers = 0;   // files that are made when the page was compared with the server
   let drawnVisit = null;   // the visit of the page that was drawn last
   let drawnText = '';      // and what it showed, without the line over it
   let drawings = 0;        // how many times something was drawn here
-  let wroteAt = 0;         // when he went into a box of the page, or typed in it
   // The page that stands here, another one with every page shown, so a slow answer never lands on a newer page: {
   //   address, page, connection, load(): of the page, with its record and its day,
   //   isCompared: may it be drawn anew when the server tells something else? not where he types, nor a page that reads by itself,
@@ -125,15 +121,6 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     });
   }
 
-  // ! Not as long as the cursor stands in the box: on a computer it stays in a search for hours, and the page must not grow old there.
-  function isWriting() {
-    const focused = document.activeElement;
-    if (!view.contains(focused) || !focused.matches('input, select, textarea')) {
-      return false;
-    }
-    return isYoung(wroteAt, focused.matches('select, [type="date"]') ? CHOOSES_ON_MS : WRITES_ON_MS);
-  }
-
   // He has a window open, or writes in a box of the page: drawing it anew now would disturb him, unless he waits for that himself.
   const isBusy = () => waitingPapers === 0 && (isWindowOpen() || (waitingTaps === 0 && isWriting()));
 
@@ -160,6 +147,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
 
   // ! What stands on the page may be old, or be read anew right now: a tap on it waits until that is known. → a function that finds what to act
   // on then, or null: the page was drawn anew meanwhile, and shows something else there, so he looks at it first (ui/pressed.js).
+  // ! On a page from before a restore his tap asks the server itself. Without an answer it opens nothing, and he reads why: a window that
+  //   opens there shows what is known to be old, and its save would only be refused, a second time after a refusal.
   async function untilSure(element) {
     const { visit, isAfterHisSave: isBeforeHisSave } = opened;
     const drawing = drawings;
@@ -167,6 +156,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? () => drawnText : null, isBeforeHisSave });
     waitingTaps += 1;
     try {
+      if (opened.doubts === 0) {
+        compareAgain(opened);
+      }
       while (opened.doubts > 0) {
         await opened.settled;
       }
@@ -177,12 +169,15 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       if (opened.visit !== visit) {   // ! he went to another page: it may have a button like this one, e.g. «إضافة»
         return null;
       }
+      if (isFromBeforeRestore(opened) && opened.old !== null) {
+        throw opened.old.error;
+      }
       return drawings === drawing ? element : pressed.findAgain();
     };
   }
 
   // Tabs, chips and tiles only change what the page shows, and + and − what stands in a box: they never wait.
-  const isSure = (element) => opened.doubts === 0 || element.matches('[aria-pressed], .stepper button');
+  const isSure = (element) => (opened.doubts === 0 && !isFromBeforeRestore(opened)) || element.matches('[aria-pressed], .stepper button');
 
   // For the tabs and boxes of the page. ! As long as there is nothing to draw, e.g. its first answer is still on the way, it waits for that.
   function redraw() {
@@ -407,9 +402,20 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
   }
 
+  // For a work of a page that ends late, e.g. a save on a slow line. isHere(): does he still stand on the page that it began on? That one is
+  // read anew. Another one is too, but ! not when he types on it (isTyped): nothing of it was saved, and what he typed there would be gone.
+  // Then only his account is read, for what stands around the page. → a promise: the page was read
+  async function showAnew(isHere, isAfterHisSave) {
+    if (opened.isTyped && !isHere()) {
+      beforeShowing().catch((error) => tellFailure(error, () => {}));   // whoever may not stay is told there, and it is asked again soon
+      return;
+    }
+    await show(shownAddress(), { isAfterHisSave });
+  }
+
   // A page stays open while others work, and over midnight: then it is read for the new day, and what was last known to be true longer ago
   // than this is compared again; without internet at every call, until the server answers. A page that could not be opened then comes by itself.
-  // ! No tap waits for that: he may have come back only to press something.
+  // ! No tap waits for that, unless the page is from before a restore (isSure): he may have come back only to press something.
   function keepTrue(longestMs) {
     const isLeftAlone = document.hidden || opened === null || opened.doubts > 0 || isBusy();
     if (isLeftAlone) {
@@ -464,7 +470,13 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     // Reads the page's data again and draws it.
     refresh: () => show(shownAddress()),
     // The same after something that he saved himself: what he presses meanwhile goes on, though the page changes (ui/pressed.js).
-    showSaved: () => show(shownAddress(), { isAfterHisSave: true }),
+    // isHere: of rememberPlace(), from before it was sent. Without it the work belongs to no page, e.g. to the line under the top bar.
+    showSaved: (isHere = () => false) => showAnew(isHere, true),
+    // The pages as `page` has them (main.js): what its works read anew is itself.
+    ofPage: (page) => {
+      const isItself = () => pages.current === page;
+      return { ...pages, refresh: () => showAnew(isItself, false), showSaved: (isHere = isItself) => showAnew(isHere, true) };
+    },
     // The address changed from outside (a tab, the phone's back button): its page is shown (ui/address.js).
     follow: () => show(openAddress()),
     // Draws it again from what was read before.
@@ -476,9 +488,6 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     goTo,
     goInstead,
   };
-  const noteWriting = () => { wroteAt = Date.now(); };
-  view.addEventListener('focusin', noteWriting);
-  view.addEventListener('input', noteWriting);
   listenToTaps(view, pages, { isSure, untilSure });
   followAddress({ pages, shownAddress, openAddress });
   document.addEventListener('visibilitychange', comeBack);

@@ -17,7 +17,7 @@
 import { tellFailure, whileWanted } from '../data/connection.js';
 import { listenToSilence } from '../data/patient-fetch.js';
 import { restAfterTap, restAsNew } from './double-tap.js';
-import { contentOf } from './form-content.js';
+import { isContentChanged, rememberContent } from './form-content.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
 
@@ -127,6 +127,14 @@ export function closeAllWindows() {
   holdWhatIsUnder(root);
 }
 
+// For a save from a button in a window that he can close meanwhile. Called before it is sent. → a function that closes the windows of then.
+// ! Not one that he has opened since: what he types there would be gone.
+export function rememberWindows() {
+  const root = document.getElementById('modal-root');
+  const windows = [...root.children];
+  return () => { windows.forEach((one) => one.remove()); holdWhatIsUnder(root); };
+}
+
 // What a window needs before it opens, e.g. the list to choose from. ! It opens only over what he pressed for it on: when he closed that window
 // meanwhile, or opened another one, this one doesn't come up by itself over it. (When he left the page: data/memory.js.) → what read() gave
 export function readForWindow(read) {
@@ -144,10 +152,11 @@ const LONGEST_WORK_MS = 30 * 1000;
 // the form open. actions: {name: (button, form, close) => …} for data-act buttons inside; an ActionError is shown too.
 // buttons: [{act, label, look, isDisabled}] more of them beside the saving one. size: 'sm', '', 'lg' or 'xl'. saveLabel '' = nothing to save, only a
 // choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes (typed in, or
-// holding something else than before the first button inside it was pressed: ui/form-content.js); false keeps it open.
+// holding something else than before the first button inside it was pressed: ui/form-content.js); false keeps it open. hasUnsaved(): for a window
+// whose saving buttons stand inside it, so that its saveLabel is '': would closing it lose something? Then it asks as well.
 // isPaper: nothing in it can be changed, and its main button makes a file of it: he may read on and close it meanwhile. → the <form>
 export function openForm({ title, headline = null, fields, onSave, actions = {}, buttons = [], size = '', classes = '',
-  saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges, isPaper = false }) {
+  saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges, isPaper = false, hasUnsaved = null }) {
   const { layer, close } = openLayer(html`
     <div class="sheet dform ${size} ${classes}" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
       <form novalidate autocomplete="off">
@@ -161,8 +170,8 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
     </div>`);
   const form = layer.querySelector('form');
   let isTyped = false;       // he typed or ticked something
-  let heldBefore = null;     // what the form held before he pressed the first button inside it; null: none was pressed
-  const isChanged = () => isTyped || (heldBefore !== null && contentOf(form) !== heldBefore);
+  const isChanged = () => isTyped || isContentChanged(form);
+  const wouldLose = hasUnsaved ?? (() => saveLabel !== '' && !isPaper && isChanged());
 
   form.addEventListener('input', (event) => {
     if (event.target.type !== 'search') {   // looking for something changes nothing
@@ -188,11 +197,11 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
     if (button.dataset.act === 'toggle-pin') {
       togglePin(button);
     } else if (button.dataset.act === 'close-form') {
-      if (saveLabel === '' || isPaper || !isChanged() || await askToClose()) {
+      if (!wouldLose() || await askToClose()) {
         close();
       }
     } else {
-      heldBefore ??= contentOf(form);
+      rememberContent(form);
       await runOnce(button, () => runInForm(form, () => actions[button.dataset.act](button, form, close)));
     }
   });
@@ -248,7 +257,7 @@ async function runInForm(form, work) {
 // the very turn in which it is sent: a turn later his next letters are in it already, when the phone is busy. A check that refuses at once
 // lets it go in the same turn, before the screen is drawn again, so the cursor and the keyboard stay as they are; where a browser takes
 // the cursor off a locked form at once, it is put back. → a function that lets the form go
-function holdForm(form) {
+export function holdForm(form) {
   const cursorIn = form.contains(document.activeElement) ? document.activeElement : null;
   form.inert = true;
   return () => {
@@ -428,9 +437,10 @@ export const warn = (text) => showNotice(text, 'del', '!');
 export const tell = (text) => showNotice(text, 'info', 'i');
 
 // Something was saved: he reads that at once. The page behind it is read again meanwhile, and a tap on it waits for that.
+// isHere: of app.pages.rememberPlace(), from before it was sent. A page that he types on gives it: he may have left it since and come back.
 // → a promise: the page was read, for whoever goes on with what is new on it
-export function noticeSaved(app, text, isDelete = false) {
-  const isRead = app.pages.showSaved();
+export function noticeSaved(app, text, isDelete = false, isHere = undefined) {
+  const isRead = app.pages.showSaved(isHere);
   notice(text, isDelete);
   return isRead;
 }
@@ -439,7 +449,7 @@ export function noticeSaved(app, text, isDelete = false) {
 // isHere: of app.pages.rememberPlace(), from before it was sent
 export function noticeAndGo(app, isHere, address, text, isDelete = false) {
   if (!isHere()) {
-    noticeSaved(app, text, isDelete);
+    noticeSaved(app, text, isDelete, isHere);
     return;
   }
   app.pages.goTo(address);

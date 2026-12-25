@@ -8,7 +8,7 @@
 //    2. WRITING IN A BOX
 //    3. LISTENING
 // ══════════════════════════════════════════════════════════════════════
-import { latinDigits, withoutMarks } from './text.js';
+import { latinDigits, PIECES_DIGITS, withoutMarks } from './text.js';
 import { warn } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -18,7 +18,7 @@ import { warn } from './windows.js';
 // ! A dot and a comma stay in a box for pieces as he typed them, and saving refuses them with words: without its dot, 2.5 would become 25.
 const KINDS = {
   digits:  { shape: /^\d*$/, most: 20 },                    // a PIN, the number of a colour or of a cheque
-  pieces:  { shape: /^[\d.,]*$/, most: 7 },
+  pieces:  { shape: /^[\d.,]*$/, most: PIECES_DIGITS },
   balance: { shape: /^-?[\d.,]*$/, most: 8 },               // pieces that may be below zero
   amount:  { shape: /^[\d,]*(\.\d{0,3})?$/, most: 9 },      // money or a weight, to the fils or the gram
   phone:   { shape: /^\+?[\d -]*$/, most: 15 },

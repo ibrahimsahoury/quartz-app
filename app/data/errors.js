@@ -54,12 +54,19 @@ export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
   // reason: 'duplicate', 'in_use', 'chosen_gone', 'not_allowed', 'looking', 'at_once', 'too_large', SAVED_BEFORE, SENT_OUT, EARLIER_SAVED, CHANGING,
   // LEFT, NOT_KEPT (phone-store.js) or ''
-  constructor(message, isOffline = false, reason = '') {
+  // isRefusal: the server itself said no, so nothing was saved: the database (databaseRefusal), or Storage to a photo (photoError). ! Only this
+  // lets a sending be forgotten (unanswered.js, done-once.js) and a delivery be shown as refused (delivery-outbox.js): an error that is neither
+  // this nor offline, e.g. a mistake in the program or a photo that Storage could not take now, proves nothing.
+  constructor(message, isOffline = false, reason = '', isRefusal = false) {
     super(message);
     this.isOffline = isOffline;
     this.reason = reason;
+    this.isRefusal = isRefusal;
   }
 }
+
+// What the database itself refused, as he reads it
+export const databaseRefusal = (message, reason = '') => new ActionError(message, false, reason, true);
 
 export const stillChanging = () => new ActionError('تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.', false, CHANGING);
 
@@ -97,10 +104,14 @@ export async function whileWanted(isWanted, read) {
   throw new ActionError('', false, LEFT);
 }
 
+// Does this failure say that what he sees may be old? The server refused what he saved, or an earlier try of his stands saved.
+// ! Nothing else does: no answer came, Storage could not take a photo of it now, the program made a mistake.
+export const tellsOfNews = (error) => error.isRefusal === true || error.reason === EARLIER_SAVED;
+
 // The server refused what he saved, so he goes on with what is true now: readAnew() reads that. → what it gave, or undefined when nothing was read.
 // ! He reads the refusal itself also when the new numbers don't come: the older ones stay before him then, and the database refuses them again.
 export async function readAfterRefusal(refusal, readAnew) {
-  if (refusal.isOffline) {   // no answer came, so nothing is known to be old
+  if (!tellsOfNews(refusal)) {
     return undefined;
   }
   try {
@@ -118,6 +129,15 @@ export async function readAfterRefusal(refusal, readAnew) {
 // ──────────────────────────────────────────────────────────────────────
 // Supabase's gate answers so when the server behind it does not: 502 to 504, and 520 to 526
 const isNoAnswer = (status) => (status >= 502 && status <= 504) || (status >= 520 && status <= 526);
+
+// The database and the server functions speak in JSON objects, also when they refuse. What lies on the way may send anything: a word, a number, a list.
+export const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// What came is no answer of theirs, so nobody knows whether it was done. came: it, for whoever looks among the browser's errors
+export function noAnswer(came) {
+  console.error('No answer of the server:', came);
+  return new ActionError(NO_ANSWER_TEXT, true);
+}
 
 // The refusals are written in Arabic, for the employee. Anything else is technical and is not shown: he reads unknownText.
 export function readableError(error, status, unknownText = BUG_TEXT) {
@@ -149,8 +169,9 @@ const REFUSAL_KINDS = ['0A', '21', '22', '23', '25', '26', '28', '2B', '2D', '2F
 const GATE_CODE    = /^PGRST[0-9]{3}$/;         // the gate itself refused, e.g. a name that the database doesn't know
 const STOPPED_CODE = /^(?:57P..|40003)$/;       // the database stopped in the middle of the work
 
+// error: whatever came as the body of a failure, so nothing may be looked for in it before it is known to be an object
 function isRefusedByDatabase(error) {
-  if (!REFUSAL_PARTS.every((part) => part in error)) {
+  if (!isObject(error) || !REFUSAL_PARTS.every((part) => part in error) || typeof error.message !== 'string') {
     return false;
   }
   const code = String(error.code);
@@ -162,10 +183,41 @@ function isRefusedByDatabase(error) {
 // saved, so it is sent again as it was.
 export function databaseError(error, status) {
   if (status !== 0 && !isRefusedByDatabase(error)) {
-    console.error(error);
-    return new ActionError(NO_ANSWER_TEXT, true);
+    return noAnswer(error);
   }
-  return readableError(error, status, UNKNOWN_TEXT);
+  const told = readableError(error, status, UNKNOWN_TEXT);
+  return told.isOffline ? told : databaseRefusal(told.message, told.reason);
+}
+
+// What Storage itself says no to, by the number in its answer's body (the answer's own status does not tell its reasons apart): a name or a kind that
+// it does not take, not allowed, no such place, too large. It would say the same the next time.
+const STORAGE_REFUSALS = ['400', '403', '404', '413', '415', '422'];
+
+// The same, for a photo that did not reach Storage. ! After any other failure (500, too many at once) the same photo may go in a minute later.
+export function photoError(error) {
+  const told = readableError(error, error.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
+  const isItsNo = !told.isOffline && STORAGE_REFUSALS.includes(String(error.statusCode));
+  return isItsNo ? databaseRefusal(told.message, told.reason) : told;
+}
+
+const FIRST_FAILURE = 300;   // the statuses below it say yes
+
+// One answer of the database, as Supabase's library hands it on: { data, error, status }. → its data; a failure is thrown.
+// ! The library hands on the body of a failure as the error, and one of null, false, 0 or '' reads as no error at all: there only the status tells.
+export function readAnswer({ data, error, status }) {
+  if (error || status >= FIRST_FAILURE) {
+    throw databaseError(error, status);
+  }
+  return data;
+}
+
+// The same, where the database always has something to say: an answer with nothing in it was cut on its way.
+export function readSomething(answer) {
+  const data = readAnswer(answer);
+  if (data === null) {
+    throw new ActionError(NO_INTERNET_TEXT, true);
+  }
+  return data;
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

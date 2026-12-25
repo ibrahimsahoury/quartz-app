@@ -17,6 +17,7 @@ import { leaveOwnEntry } from './ui/address.js';
 import { showBrand } from './ui/brand.js';
 import { isInstalled, prepareInstalling } from './ui/install.js';
 import { createPages } from './ui/pages.js';
+import { loadingBox } from './ui/parts.js';
 import { listenToTyping } from './ui/typing.js';
 import { explain } from './ui/windows.js';
 
@@ -40,10 +41,15 @@ const app = {
   },
 };
 
+const progressLine = () => view.querySelector('[role="status"] p');
+
 // part: how much is done, from 0 to 1, or null when it is not known
 function showProgress(part) {
   const percent = part === null ? '' : ` ${Math.round(part * 100)}%`;
-  view.querySelector('[role="status"] p').textContent = `جارٍ تنزيل البرنامج…${percent}`;
+  if (progressLine() === null) {
+    view.innerHTML = loadingBox.text;   // he pressed «إعادة المحاولة»: what failed still stands there (ui/pages.js)
+  }
+  progressLine().textContent = `جارٍ تنزيل البرنامج…${percent}`;
 }
 
 // → the newest version, or null when his session is over or the owner stopped him
@@ -57,12 +63,15 @@ const waitedLongEnough = () => new Promise((_resolve, reject) => {
 });
 
 // The database doesn't let him in any more. When the owner stopped the program for everybody, it goes from this phone too.
-async function sendHimOut() {
-  if (await app.connection.isProgramStopped()) {
+// its: the mark of the session that was found over (data/session.js). ! Another window of this phone may have begun one meanwhile: that one
+// stays, with the program and the work on the phone, and this window opens the program in it.
+async function sendHimOut(its) {
+  const isStopped = await app.connection.isProgramStopped();
+  if (isStopped && !app.connection.keepsOtherSession(its)) {
     await takeProgramAway();
   }
-  await app.connection.logOut();
-  isSignedIn = false;
+  await app.connection.logOut(its);
+  isSignedIn = app.connection.isSignedIn();
   app.pages.refresh();
 }
 
@@ -87,17 +96,19 @@ async function tellNoRoom(version) {
 const openingPage = {
   load: async () => {
     const kept = await keptVersion();
+    const its = app.connection.sessionMark();   // the answer who is signed in is about this session of the phone
     let version;
     try {
       version = await (kept === null ? askForVersion() : Promise.race([askForVersion(), waitedLongEnough()]));
       if (version === null) {
-        await sendHimOut();
+        await sendHimOut(its);
         return;
       }
-      await keepVersion(app.connection, version, showProgress);
+      await keepVersion(app.connection, version, kept, showProgress);
     } catch (error) {
-      // no internet, trouble in the store, or a full phone: the version on the phone is whole and opens
-      const canOpenWithout = kept !== null && error instanceof ActionError;
+      // no internet, trouble in the store, or a full phone: the version on the phone is whole and opens, also one that another window brought
+      // meanwhile
+      const canOpenWithout = error instanceof ActionError && await keptVersion() !== null;
       if (!canOpenWithout) {
         throw error;
       }

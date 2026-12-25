@@ -6,7 +6,7 @@
 //  tells the same moment nobody saved anything, and the answer is true. When it tells another one, the answers are asked for again.
 //
 //  ! What a page gets always belongs together: load() only reads, and answers with a function that puts what it read into the page. That one is
-//  called when it is known that all of it was true at one moment, and never before.
+//  called when it is known that all of it was true at one moment, and never before. It answers false when the page keeps what stands in it.
 //
 //  Each page has a connection of its own (connectionFor):
 //    read(load)        for opening a page: what was read before, at once, or else the server's answers. isOther() tells whether it is still true
@@ -406,21 +406,22 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
       return isWhole(before) ? { ...before, since: readAt } : null;
     }
 
-    // What pages.js gets of what was read: { take(): puts it into the page, isOther(): does the server tell something else now?,
-    //   readAt(): when it was last known to be true }
+    // What pages.js gets of what was read: { take(): puts it into the page, unless the page keeps what stands in it,
+    //   isOther(): does the server tell something else now than what stands there?, readAt(): when that was last known to be true,
+    //   isFromBeforeRestore(): would the database refuse every save from it? (said-moment.js) }
     function readingOf({ used, result: put, since }) {
       const oldest = (name, latest) => Math.min(latest, ...[...used.values()].map(({ answer }) => answer[name]));
-      const its = {
+      let its = {
         used, step: oldest('step', steps), timesForgotten: oldest('timesForgotten', timesForgotten), readAt: since ?? oldest('askedAt', now()),
         said: momentOf(used),   // what a save from the page says, once this stands in it
       };
 
       async function compareNow() {
         const [askedAt, step] = [now(), nextStep()];
-        const isChanged = await isOther(used);
+        const isChanged = await isOther(its.used);
         if (!isChanged) {
           Object.assign(its, { readAt: askedAt, step });
-          saidMoments.compared(its, momentOf(used));
+          saidMoments.compared(its, momentOf(its.used));
         }
         return isChanged;
       }
@@ -434,12 +435,18 @@ export function createMemory({ connection: programConnection, onSaved = () => {}
         return comparing;
       }
 
+      // ! What stands in the page and the questions it was made of change together, or not at all. A page that keeps what stands in it
+      //   (put() → false, e.g. loadKept in screens/sheet-page.js) keeps those questions too, with what readMore added to them, and this
+      //   reading speaks of them from then on: else the cards that came meanwhile would be compared by nobody.
       function take() {
+        if (put?.() === false) {
+          its = shown;
+          return;
+        }
         saidMoments.taken(connection, its, shown);
         shown = its;
-        put?.();
       }
-      return { take, isOther: isOtherNow, readAt: () => its.readAt };
+      return { take, isOther: isOtherNow, readAt: () => its.readAt, isFromBeforeRestore: () => saidMoments.isFromBeforeRestore(its) };
     }
 
     // One answer alone always belongs together: then nobody waits until the server was asked again.

@@ -30,7 +30,8 @@
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
 import {
-  ActionError, CHANGED_TEXT, databaseError, earlierSaved, GONE_TEXT, NO_INTERNET_TEXT, readableError, REASONS, stillChanging,
+  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, GONE_TEXT, isObject, noAnswer, photoError, readableError, readAnswer, readSomething,
+  REASONS, stillChanging,
 } from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { createOwnSession } from './own-session.js';
@@ -38,7 +39,9 @@ import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
 import { createUnanswered } from './unanswered.js';
 
 // the screens know only this file
-export { ActionError, CHANGING, LEFT, readAfterRefusal, SAVED_BEFORE, SENT_OUT, tellFailure, TOO_OLD_TEXT, whileWanted } from './errors.js';
+export {
+  ActionError, CHANGING, LEFT, readAfterRefusal, SAVED_BEFORE, SENT_OUT, tellFailure, tellsOfNews, TOO_OLD_TEXT, whileWanted,
+} from './errors.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. THIS PHONE
@@ -65,7 +68,10 @@ function deviceToken(storage) {
 async function askServer(supabase, name, body) {
   const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
-    throw readableError(error, error.context?.status);
+    throw readableError(error, error.context?.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
+  }
+  if (!isObject(data)) {
+    throw noAnswer(data);
   }
   if (data.result === 'refused' && data.message !== undefined) {   // without words it is an answer: the owner refused his request for a new PIN
     throw new ActionError(data.message);
@@ -128,14 +134,11 @@ const NO_SUCH_FUNCTION = 'PGRST202';
 // ! A database from before that part has no such door: its my_account is asked then, as the program did before, and no moment comes.
 async function readAccountNow(supabase, session) {
   try {
-    const { data, error, status } = await supabase.rpc('account_now', {});
-    if (error?.code === NO_SUCH_FUNCTION) {
+    const answer = await supabase.rpc('account_now', {});
+    if (answer.error?.code === NO_SUCH_FUNCTION) {
       return { account: await askDatabase(supabase, 'my_account', {}), moment: null };
     }
-    if (error) {
-      throw databaseError(error, status);
-    }
-    return data;
+    return readSomething(answer);
   } catch (error) {
     if (session.isKept()) {
       throw error;
@@ -179,14 +182,7 @@ async function readPage(supabase, source, { columns = '*', orderBy = ['id'], fil
   for (const column of orderBy) {
     query = query.order(column);
   }
-  const { data, error, status } = await query.range(from, from + PAGE_ROWS - 1);
-  if (error) {
-    throw databaseError(error, status);
-  }
-  if (data === null) {   // the answer was cut on its way
-    throw new ActionError(NO_INTERNET_TEXT, true);
-  }
-  return data;
+  return readSomething(await query.range(from, from + PAGE_ROWS - 1));
 }
 
 // As many requests as a list of so many rows needs, some at the same time
@@ -257,27 +253,24 @@ const sayingMoment  = (request, moment) => (moment === undefined ? request : req
 async function addRow(supabase, unanswered, table, values, moment) {
   const name = `add to ${table}`;
   const sent = await unanswered.identify(name, { ...values, request_id: crypto.randomUUID() });
-  await unanswered.sendOnce(name, sent, async () => {
-    const { error, status } = await sayingMoment(supabase.from(table).insert({ ...values, id: sent.requestId }), moment);
-    const isThereAlready = error?.code === '23505' && error.message.includes(`"${table}_pkey"`);
-    if (error && !isThereAlready) {
-      throw databaseError(error, status);
+  return unanswered.sendOnce(name, sent, async () => {
+    const answer = await sayingMoment(supabase.from(table).insert({ ...values, id: sent.requestId }), moment);
+    const isThereAlready = answer.error?.code === '23505' && String(answer.error.message).includes(`"${table}_pkey"`);
+    if (!isThereAlready) {
+      readAnswer(answer);
     }
+    return sent.requestId;
   });
-  return sent.requestId;
 }
 
 // Why a row was neither changed nor deleted, without an error: it is gone, it is another version than the one he saw, or he may not.
 async function whyNothing(supabase, table, { id, version }) {
-  const { data, error, status } = await supabase.from(table).select('version').eq('id', id);
-  if (error) {
-    return databaseError(error, status);
+  const rows = readSomething(await supabase.from(table).select('version').eq('id', id));
+  if (rows.length === 0) {
+    return databaseRefusal(GONE_TEXT);
   }
-  if (data.length === 0) {
-    return new ActionError(GONE_TEXT);
-  }
-  const isAsHeSaw = data[0].version === version;
-  return isAsHeSaw ? new ActionError(REASONS[42501].text, false, REASONS[42501].reason) : new ActionError(CHANGED_TEXT);
+  const isAsHeSaw = rows[0].version === version;
+  return isAsHeSaw ? databaseRefusal(REASONS[42501].text, REASONS[42501].reason) : databaseRefusal(CHANGED_TEXT);
 }
 
 // The number of what is saved, and what tells one content from another under the same number: a second try with another amount is not answered as if
@@ -289,13 +282,11 @@ const NOT_ONE_ROW    = 'PGRST116';   // PostgREST's answer to single()
 // Changes or deletes the one row that `request` is about, once. ! single(): when it finds none, the database takes everything back, the number too.
 async function changeOne(supabase, request, table, seen, { number, mark }, moment) {
   const once = request.select('id').setHeader(ONCE_HEADER, number).setHeader(CONTENT_HEADER, mark);
-  const { error, status } = await sayingMoment(once, moment).single();
-  if (error?.code === NOT_ONE_ROW) {
+  const answer = await sayingMoment(once, moment).single();
+  if (answer.error?.code === NOT_ONE_ROW) {
     throw await whyNothing(supabase, table, seen);
   }
-  if (error) {
-    throw databaseError(error, status);
-  }
+  readSomething(answer);
 }
 
 // row: { id, version } as he saw it, and what it becomes. The database refuses another version (supabase/migrations/…6500_definitions_as_seen.sql).
@@ -315,11 +306,7 @@ async function askDatabase(supabase, name, values, headers = {}) {
   for (const [header, value] of Object.entries(headers)) {
     request = request.setHeader(header, value);
   }
-  const { data, error, status } = await request;
-  if (error) {
-    throw databaseError(error, status);
-  }
-  return data;
+  return readAnswer(await request);
 }
 
 // The same, for the screens. ! What makes something new carries a request_id (crypto.randomUUID()), and a change what he saw (seen_version…). When
@@ -346,19 +333,29 @@ async function runAction(supabase, { unanswered, doOnce }, name, values = {}, mo
 // ──────────────────────────────────────────────────────────────────────
 const PHOTO_ENDINGS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
+// What the library made of Storage's answer. ! When an answer breaks off in the middle, goes silent (patient-fetch.js) or is none of Storage's
+// (null, a number), it throws the browser's own error instead of handing it on. Such an error has no status.
+const fromStorage = (asked) => asked.catch((error) => ({ data: null, error }));
+
 // Saves a photo under a name made from its content, so sending the same one again changes nothing.
 // → its path, e.g. 'returns/3f2a….jpg'
 async function uploadPhoto(supabase, folder, blob) {
   const ending = PHOTO_ENDINGS[blob.type];
   if (ending === undefined) {
-    throw new ActionError('نوع الصورة غير مدعوم.');
+    throw new ActionError('نوع الصورة غير مدعوم.', false, '', true);   // as final as a refusal: the next time it is the same photo
   }
   const path = `${folder}/${await hashOfBytes(await blob.arrayBuffer())}.${ending}`;
 
-  const { error } = await supabase.storage.from('photos').upload(path, blob, { contentType: blob.type });
+  const { data, error } = await fromStorage(supabase.storage.from('photos').upload(path, blob, { contentType: blob.type }));
   const isAlreadyThere = error !== null && String(error.statusCode) === '409';
-  if (error && !isAlreadyThere) {
-    throw readableError(error, error.status);
+  if (isAlreadyThere) {
+    return path;
+  }
+  if (error) {
+    throw photoError(error);
+  }
+  if (typeof data.fullPath !== 'string') {   // Storage says where it lies; another word under a yes is not its own
+    throw noAnswer(data);
   }
   return path;
 }
@@ -370,18 +367,21 @@ async function photoAddresses(supabase, paths) {
   if (paths.length === 0) {
     return new Map();
   }
-  const { data, error } = await supabase.storage.from('photos').createSignedUrls(paths, PHOTO_ADDRESS_SECONDS);
+  const { data, error } = await fromStorage(supabase.storage.from('photos').createSignedUrls(paths, PHOTO_ADDRESS_SECONDS));
   if (error) {
-    throw readableError(error, error.status);
+    throw readableError(error, error.status ?? 0);
+  }
+  if (!data.every(({ path }) => typeof path === 'string')) {
+    throw noAnswer(data);
   }
   return new Map(data.filter((photo) => photo.signedUrl).map((photo) => [photo.path, photo.signedUrl]));
 }
 
 // Only a signed-in employee gets it. Asked for anew each time: the browser must not answer with an old one.
 async function readProgramFile(supabase, path) {
-  const { data, error } = await supabase.storage.from('program').download(path, {}, { cache: 'no-store' });
+  const { data, error } = await fromStorage(supabase.storage.from('program').download(path, {}, { cache: 'no-store' }));
   if (error) {
-    throw readableError(error, error.status);
+    throw readableError(error, error.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
   }
   return data;
 }

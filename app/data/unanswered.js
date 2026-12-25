@@ -11,6 +11,7 @@
 //    and the other one's draft could never be saved after that.
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
+import { BEFORE_RESTORE, isObject, noAnswer } from './errors.js';
 import { hashOf } from './hash.js';
 
 const LIST_KEY  = 'quartz.unanswered';
@@ -27,6 +28,8 @@ function paymentName(voucher, fromBalance, { voucher_number: number, used_credit
 }
 
 // What can be saved twice by mistake, as he reads it when it was. Anything else is refused the second time by itself: an order is loaded once.
+// ! No name is added for askAbout() alone: settle() asks about the others of every action that stands here, and the question closes them.
+//   A delivery of the driver that still waits on his phone (delivery-outbox.js) could never be saved after the next one was sent.
 const NAMES = {
   create_order:            (answer) => `طلب المبيعات رقم ${answer.order_number}`,
   save_customer_return:    (answer) => `المرتجع رقم ${answer.number}`,
@@ -42,6 +45,29 @@ const NAMES = {
   save_adjustment:         (answer) => `التسوية رقم ${answer.number}`,
   create_production:       (answer) => `سند الإنتاج رقم ${answer.number}`,
 };
+
+// Of the saves that come with a request_id, these two have nothing to say when they have saved.
+const SAY_NOTHING = ['save_opening_stock', 'save_parts'];
+
+// Is it what the database answers when it has saved? The others tell what they made: what has a name above in an object, a definition maybe by its id.
+function isRightAnswer(name, answer) {
+  if (SAY_NOTHING.includes(name)) {
+    return answer === null;
+  }
+  return isObject(answer) || (NAMES[name] === undefined && typeof answer === 'string');
+}
+
+// What the database may say of a sending (public.what_became_of)
+const FATES = ['saved', 'nothing', 'unknown'];
+
+// askWhatBecameOf(requestId): the database's what_became_of() → { was, answer }
+async function fateOf(requestId, askWhatBecameOf) {
+  const fate = await askWhatBecameOf(requestId);
+  if (!FATES.includes(fate?.was)) {
+    throw noAnswer(fate);
+  }
+  return fate;
+}
 
 // What tells one sending from another: the action and everything in it, but its request_id
 const markOf = (name, { request_id: _id, ...values }) => hashOf([name, values]);
@@ -67,40 +93,50 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
       return { mark, requestId: sameOne?.requestId ?? values.request_id };
     },
 
-    // Before sending: what became of the others like it that got no answer? askWhatBecameOf(requestId): the database's what_became_of()
+    // Before sending: what became of the others like it that got no answer? askWhatBecameOf: as fateOf() takes it
     // → the names of those that were saved, each told once. e.g. ['الدفعة المقدمة رقم 3']
     async settle(name, requestId, askWhatBecameOf) {
       const others = NAMES[name] === undefined ? [] : readHis().filter((sent) => sent.name === name && sent.requestId !== requestId);
       const known = [];
       for (const other of others) {
-        known.push({ requestId: other.requestId, ...await askWhatBecameOf(other.requestId) });
+        known.push({ requestId: other.requestId, ...await fateOf(other.requestId, askWhatBecameOf) });
       }
       writeWithout(known.filter(({ was }) => was !== 'unknown').map((other) => other.requestId));
       return known.filter(({ was }) => was === 'saved').map(({ answer }) => NAMES[name](answer));
     },
 
     // What became of ONE sending, asked for itself: a draft of which nothing is left can't be sent again, so nothing else would ever ask.
-    // → { was: 'saved', 'nothing' or 'unknown' (see public.what_became_of), name: how he reads what was saved, or null }
+    // → { was: 'saved', 'nothing' or 'unknown' (see public.what_became_of), name: how he reads what was saved, or null: also for an action
+    //   that has no name in NAMES }
     // e.g. { was: 'saved', name: 'طلب المبيعات رقم 12' }. What is told here is not told a second time by settle().
     // ! Asking claims the request for good (public.what_became_of writes its line): one that was not saved yet never will be. So it is
     //   asked only for a sending that can never go again: the pages decide that with isAskedAbout() of screens/draft-lines.js.
     async askAbout(name, requestId, askWhatBecameOf) {
-      const { was, answer } = await askWhatBecameOf(requestId);
+      const { was, answer } = await fateOf(requestId, askWhatBecameOf);
       if (was !== 'unknown') {
         writeWithout([requestId]);
       }
-      return { was, name: was === 'saved' ? NAMES[name](answer) : null };
+      const isNamed = was === 'saved' && NAMES[name] !== undefined;
+      return { was, name: isNamed ? NAMES[name](answer) : null };
     },
 
-    // Sends it with send(). It stays written down until an answer comes: after that the next one like it is another one.
+    // Sends it with send(). It stays written down until the database has answered it, with what it made or with a refusal of its own: after that
+    // the next one like it is another one. ! Whatever else comes proves nothing, a mistake of the program too: what he sent may be saved.
+    // ! And the refusal after a restore speaks of this try alone. The one before it, which got no answer, may stand in the copy that came back: it
+    //   stays written down, so the same thing typed anew carries its id, and another one like it asks about it first.
     async sendOnce(name, { mark, requestId }, send) {
+      const isSentBefore = readHis().some((sent) => sent.requestId === requestId);
       writeWithout([requestId], [{ name, mark, requestId, sentAt: now(), by: whose() }]);
       try {
         const answer = await send();
+        if (!isRightAnswer(name, answer)) {
+          throw noAnswer(answer);
+        }
         writeWithout([requestId]);
         return answer;
       } catch (error) {
-        if (!error.isOffline) {
+        const isOfThisTryAlone = isSentBefore && error.reason === BEFORE_RESTORE;
+        if (error.isRefusal && !isOfThisTryAlone) {
           writeWithout([requestId]);
         }
         throw error;

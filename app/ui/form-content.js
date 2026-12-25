@@ -5,8 +5,16 @@
 //  chooses what was chosen already. So a pressed button counts as a change only when the form holds something else afterwards than
 //  before he pressed his first one. e.g. the colour's form: a tap on the ready colour that it has already, then «إلغاء» → it closes.
 //  ! Looked at when he closes, not when the button's work ends: a list that he chose from fills the form after that work has ended.
+//  ! What the program reads late and draws into the form by itself is no change of his: whoever draws it goes through drawByItself().
+// ══════════════════════════════════════════════════════════════════════
+//  CONTENTS
+//    1. WHAT IT HOLDS
+//    2. DID HE CHANGE IT?
 // ══════════════════════════════════════════════════════════════════════
 
+// ──────────────────────────────────────────────────────────────────────
+//  1. WHAT IT HOLDS
+// ──────────────────────────────────────────────────────────────────────
 // What is left of a class or a style once the last one was taken away. It says nothing: he sees what he saw before it was ever there.
 // e.g. a ready colour that was chosen and left again stands as <button class="">, and stood as <button> when the form opened.
 const EMPTIED = / (?:class|style)=""/g;
@@ -23,6 +31,30 @@ export function contentOf(form) {
   const boxes = [...form.querySelectorAll('input, select, textarea')].map((box) => `${box.value}|${box.checked === true}`);
   const drawings = [...form.querySelectorAll('canvas')].map((canvas) => canvas.toDataURL());
   return [shown, ...boxes, ...drawings].join('\n');
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  2. DID HE CHANGE IT?
+// ──────────────────────────────────────────────────────────────────────
+const heldBefore = new WeakMap();   // form → what it held before he pressed the first button inside it; not there: none was pressed
+
+// Before the work of every button inside: only the first one counts.
+export function rememberContent(form) {
+  if (!heldBefore.has(form)) {
+    heldBefore.set(form, contentOf(form));
+  }
+}
+
+export const isContentChanged = (form) => heldBefore.has(form) && contentOf(form) !== heldBefore.get(form);
+
+// draw() puts into an open form what the program has for it by itself, e.g. the goods of a return, after «إعادة المحاولة» or simply late.
+// What he had changed before that stays a change. form: null for what stands in no form.
+export function drawByItself(form, draw) {
+  const isAsItWas = heldBefore.has(form) && !isContentChanged(form);
+  draw();
+  if (isAsItWas) {
+    heldBefore.set(form, contentOf(form));
+  }
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

@@ -8,6 +8,7 @@
 //    4. CHECKING A BOX
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from '../data/connection.js';
+import { EXACT_BELOW, FILS_IN_DINAR, wholeFils } from './exact.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. CLEANING
@@ -49,6 +50,12 @@ export function wholeBalance(text) {
   return isBelowZero && pieces !== null ? -pieces : pieces;
 }
 
+// The most that a box for pieces takes: 7 digits (owner's decision). ! The database refuses more too: private.refuse_large_quantities().
+export const PIECES_DIGITS = 7;
+export const MAX_PIECES = 10 ** PIECES_DIGITS - 1;
+// The digits of a box where he counts what the program holds: all of them, when that is from before the limit. e.g. 12 → 7, 10000000 → 8
+export const digitsToCount = (held) => Math.max(PIECES_DIGITS, String(Math.abs(held)).length);
+
 // e.g. 1500.5 → '1,500.5'. JavaScript has a −0 (0 taken away from nothing) and would write it «-0»
 // ! An amount that is not known (null) must never read as 0. One formatter for all: a report writes ten thousand amounts.
 const IN_ENGLISH = new Intl.NumberFormat('en', { maximumFractionDigits: AMOUNT_DECIMALS });
@@ -60,11 +67,11 @@ export function amountText(amount) {
 }
 
 // To the fils, so 3 × 1.35 is 4.05 and not 4.050000000000001. A weight in kilos too: to the gram.
-const FILS_IN_DINAR = 1000;
-const wholeFils = (amount) => Math.round(amount * FILS_IN_DINAR);
+// ! For one amount, a product, or a sum inside one paper. A balance and the sum of many papers go through sumOf(): rounded only after they were
+//   added up or taken away, millions of millions end a fils away.
 export const roundAmount = (amount) => wholeFils(amount) / FILS_IN_DINAR;
 
-// An amount, to the fils, or null when it is no number (yet). ! Never made to fit: 0.5005 would be 0.500 here and 0.501 in the database.
+// An amount, to the fils, or null when it is no number (yet). ! Never made to fit: 0.5005 is refused, not saved as an amount that he didn't type.
 // e.g. '1,500' → 1500, '٢٫٥' → 2.5, '.5' → 0.5, '' or '1,5' or '1.2345' → null
 const AMOUNT = /^(?=.*\d)\d{0,9}(\.\d{0,3})?$/;
 export function amountOrNull(text) {
@@ -73,8 +80,19 @@ export function amountOrNull(text) {
 }
 // The same while he is typing: what is no number yet counts as nothing. e.g. '1,200' → 1200, '5x' → 0
 export const typedAmount = (text) => amountOrNull(text) ?? 0;
+
+// The balance of an account is the sum of many papers, so its box takes more than the box for one amount: all that is counted to the fils.
+// e.g. '4,399,999,560,000.021' → 4399999560000.021, '8796093022208' → null
+export const BALANCE_DIGITS = 13;
+const BALANCE = /^(?=.*\d)\d*(\.\d{0,3})?$/;
+export function balanceOrNull(text) {
+  const typed = withoutThousands(latinDigits(text).trim());
+  return BALANCE.test(typed) && Number(typed) < EXACT_BELOW ? Number(typed) : null;
+}
+
 // ! Added up as whole fils: a computer holds most amounts only nearly (0.1), and over hundreds of large invoices what is missing grows to a fils.
-export const sumOf = (rows, amountIn) => rows.reduce((sum, row) => sum + wholeFils(amountIn(row)), 0) / FILS_IN_DINAR;
+// rows: anything, or the amounts themselves. e.g. what is left of a debt: sumOf([debt, -paid])
+export const sumOf = (rows, amountIn = (amount) => amount) => rows.reduce((sum, row) => sum + wholeFils(amountIn(row)), 0) / FILS_IN_DINAR;
 
 // A BigInt, because an amount × a big one is longer than a usual number holds exactly.
 const filsOf = (amount) => BigInt(wholeFils(amount));
@@ -208,13 +226,13 @@ export function readName(text, emptyMessage) {
   return name;
 }
 
-// e.g. '1,500' → 1500, '٢٫٥' → 2.5, '' → null
-export function readAmount(text, label) {
+// e.g. '1,500' → 1500, '٢٫٥' → 2.5, '' → null. inBox: how this box reads its text, balanceOrNull for one that takes a balance
+export function readAmount(text, label, inBox = amountOrNull) {
   const typed = withoutThousands(latinDigits(text).trim());
   if (typed === '') {
     return null;
   }
-  const amount = amountOrNull(typed);
+  const amount = inBox(typed);
   if (amount !== null) {
     return amount;
   }

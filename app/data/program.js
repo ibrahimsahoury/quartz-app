@@ -4,13 +4,18 @@
 //  tools/publish.js puts in the closed store each file under its hash, and version.json: { files: { 'app/main.js': its hash, … } }.
 //  Here each version stands whole in a copy of its own, under program/…, where shell/service-worker.js gives its files from. An update is
 //  written beside the version that is there: whatever stops it in the middle, that one is whole and opens.
+//  ! Two windows of one phone may bring two versions at the same time: the last copy is the one that opens, so one window at a time puts its
+//    version in place, and only while it is still the one to keep (isStillWanted).
+//  ! A right answer may still carry something else than what was asked for, e.g. the page of a network that wants him to sign in first. The list is
+//    known by its shape and each file by its hash; anything else is no answer of the store, and the version on the phone opens (entry.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT IS ON THE PHONE
 //    2. DOWNLOADING
 //    3. TAKING IT AWAY
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError } from './connection.js';
+import { ActionError, isObject, noAnswer } from './errors.js';
+import { hashOfBytes } from './hash.js';
 import { phoneMemory } from './phone-memory.js';
 import { ifPossible, removeAllFromPhone } from './phone-store.js';
 
@@ -51,8 +56,41 @@ const TYPES = {
   svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png',
 };
 
+// Is this the list of a version, as tools/build.js writes it? { files: path → hash, sizes: path → bytes, pack: the hash that names the version }
+function isVersion(came) {
+  const hasParts = isObject(came) && isObject(came.files) && isObject(came.sizes) && typeof came.pack === 'string';
+  const paths = hasParts ? Object.keys(came.files) : [];
+  return paths.length > 0 && paths.every((path) => typeof came.files[path] === 'string' && Number.isInteger(came.sizes[path]));
+}
+
+// → what JSON wrote in this text, or undefined when it is no JSON
+function readJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function newestVersion(connection) {
-  return JSON.parse(await (await connection.readProgramFile(VERSION_FILE)).text());
+  const text = await (await connection.readProgramFile(VERSION_FILE)).text();
+  const version = readJson(text);
+  if (!isVersion(version)) {
+    throw noAnswer(text);
+  }
+  return version;
+}
+
+// file: a Blob or an answer
+const hasHash = async (file, hash) => await hashOfBytes(await file.arrayBuffer()) === hash;
+
+// A file of the store, which is named by its hash. ! Other bytes in its place would stay on the phone as the program: they are no answer.
+async function readByHash(connection, hash) {
+  const file = await connection.readProgramFile(`files/${hash}`);
+  if (!await hasHash(file, hash)) {
+    throw noAnswer(`other bytes than those of ${hash}`);
+  }
+  return file;
 }
 
 // From this many changed files, the pack (every file in one, zipped) arrives sooner than one file after the other.
@@ -61,7 +99,7 @@ const FEWEST_FOR_PACK = 40;
 // Every file from the one pack: its bytes are the files one after the other, in the order of version.sizes.
 // → Map of path → its content
 async function downloadPack(connection, version) {
-  const zipped = await connection.readProgramFile(`files/${version.pack}`);
+  const zipped = await readByHash(connection, version.pack);
   const all = await new Response(zipped.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
   const contents = new Map();
   let start = 0;
@@ -79,7 +117,7 @@ async function downloadOneByOne(connection, files, onProgress) {
   async function takeNext() {
     while (waiting.length > 0) {
       const [path, hash] = waiting.shift();
-      contents.set(path, await connection.readProgramFile(`files/${hash}`));
+      contents.set(path, await readByHash(connection, hash));
       onProgress(contents.size / files.length);
     }
   }
@@ -88,11 +126,18 @@ async function downloadOneByOne(connection, files, onProgress) {
 }
 
 // The files of this version that the phone has already. → Map of path → its answer
+// ! Compared too: until 2026-12-25 a file was kept as it came, and other bytes would go along from version to version.
 async function filesOnPhone(version) {
   const kept = await keptVersion();
   const samePaths = Object.keys(version.files).filter((path) => kept?.files[path] === version.files[path]);
-  const answers = await Promise.all(samePaths.map(async (path) => [path, await caches.match(addressOf(path), { cacheName: kept.copy })]));
-  return new Map(answers.filter(([, answer]) => answer !== undefined));
+  const found = new Map();
+  await Promise.all(samePaths.map(async (path) => {
+    const answer = await caches.match(addressOf(path), { cacheName: kept.copy });
+    if (answer !== undefined && await hasHash(answer.clone(), version.files[path])) {
+      found.set(path, answer);
+    }
+  }));
+  return found;
 }
 
 const answerOf = (path, content) => new Response(content, { headers: { 'content-type': TYPES[path.split('.').at(-1)] } });
@@ -121,14 +166,42 @@ async function writeCopy(version, files) {
   }
 }
 
+const PLACE_LOCK = 'quartz.program';   // every window of this phone waits for the same lock; other programs of this address have names of their own
+
+// Does the work while no other window of this phone does the same.
+// ! A browser without locks (Safari before 15.4, Firefox before 96) does it at once: it looks again before it writes, all the same.
+const oneWindowAtATime = (work) => (navigator.locks === undefined ? work() : navigator.locks.request(PLACE_LOCK, work));
+
+// The files of this version have come: is it still the one to keep? before: what the phone kept when the store was asked for it.
+// Another window may have kept one meanwhile, and which of the two is the newest only the store can tell: not which of them came last, nor
+// the phone's clock. When the store does not answer, the one of the other window stays.
+async function isStillWanted(connection, version, before) {
+  const kept = await keptVersion();
+  if (kept?.copy === before?.copy) {
+    return true;
+  }
+  if (kept?.pack === version.pack) {
+    return false;   // both windows brought the same one
+  }
+  try {
+    return (await newestVersion(connection)).pack === version.pack;
+  } catch (error) {
+    const isOtherThere = kept !== null;   // it is not when the program was taken off this phone meanwhile
+    if (error instanceof ActionError && isOtherThere) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 // Brings the files of this version that the phone does not have, and makes it the one that opens.
+// before: keptVersion() from before the store was asked which version is the newest
 // The reason of the error is 'no_room' when the phone is full: the version before it is still there.
-export async function keepVersion(connection, version, onProgress) {
-  if ((await keptVersion())?.pack === version.pack) {
+export async function keepVersion(connection, version, before, onProgress) {
+  if (before?.pack === version.pack) {
     return;
   }
   // 1. What is not on the phone is downloaded
-  await removeCutCopies();
   const found = await filesOnPhone(version);
   const missing = Object.entries(version.files).filter(([path]) => !found.has(path));
   const isPackBetter = missing.length >= FEWEST_FOR_PACK && 'DecompressionStream' in window;   // an iPhone before 16.4 does not have it
@@ -136,12 +209,18 @@ export async function keepVersion(connection, version, onProgress) {
     onProgress(null);   // one file: nobody tells how much of it arrived
   }
   const contents = isPackBetter ? await downloadPack(connection, version) : await downloadOneByOne(connection, missing, onProgress);
+  const downloaded = [...contents].map(([path, content]) => [path, answerOf(path, content)]);
 
   // 2. The new version beside the one before it, which goes when no window works with it any more (shell/service-worker.js)
-  const downloaded = [...contents].map(([path, content]) => [path, answerOf(path, content)]);
-  await writeCopy(version, new Map([...found, ...downloaded]));
-  // ! until 2026-12-23 a phone had one copy, by this name alone, and its service worker looks there first: so it goes at once
-  await caches.delete(PROGRAM_COPY);
+  await oneWindowAtATime(async () => {
+    if (!await isStillWanted(connection, version, before)) {
+      return;
+    }
+    await removeCutCopies();   // ! here only: what another window is writing just now looks like one
+    await writeCopy(version, new Map([...found, ...downloaded]));
+    // ! until 2026-12-23 a phone had one copy, by this name alone, and its service worker looks there first: so it goes at once
+    await caches.delete(PROGRAM_COPY);
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────

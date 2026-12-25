@@ -11,6 +11,7 @@
 import { countText } from './counts.js';
 import { html, wholeNumbers } from './html.js';
 import { smallIcon } from './icons.js';
+import { BALANCE_DIGITS, clockText } from './text.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. PICTURES
@@ -156,6 +157,10 @@ export const loadingBox = html`<div class="empty" role="status"><p>جارٍ ال
 export const failureBox = (message) => html`<div class="empty"><p>${wholeNumbers(message)}</p>
   <button type="button" class="btn" data-act="try-again">إعادة المحاولة</button></div>`;
 
+// Over a page that could not be compared with the server. e.g. «لا يوجد اتصال بالإنترنت. … ما تراه وصل إلى هاتفك الساعة 3:20 م.»
+export const oldPageLine = ({ error, readAt }) => html`<p class="old-page" role="status">${error.message}
+  ما تراه وصل إلى هاتفك الساعة <bdi dir="rtl">${clockText(readAt)}</bdi>.</p>`;
+
 export function emptyBox(text) {
   return html`<div class="empty">${picture('empty.webp')}<p>${wholeNumbers(text)}</p></div>`;
 }
@@ -170,6 +175,7 @@ const optionalMark = html` <span class="opt-t">(اختياري)</span>`;
 const NUMBER_KINDS = {
   digits: html`type="text" inputmode="numeric" dir="ltr" data-takes="digits"`,
   amount: html`type="text" inputmode="decimal" dir="ltr" data-takes="amount"`,
+  sum:    html`type="text" inputmode="decimal" dir="ltr" data-takes="amount" data-most="${BALANCE_DIGITS}"`,   // the balance of an account
   phone:  html`type="tel" inputmode="tel" dir="ltr" data-takes="phone"`,
   plate:  html`type="text" dir="ltr" data-takes="plate"`,
 };
@@ -184,7 +190,7 @@ const TEXT_KINDS = {
 export const PIECES_BOX = html`type="text" inputmode="numeric" dir="ltr" data-takes="pieces" autocomplete="off"`;
 export const AMOUNT_BOX = html`${NUMBER_KINDS.amount} autocomplete="off"`;
 
-// maxLength: the most letters, or digits with the kind 'digits'. An amount, a phone and a plate have their own limit
+// maxLength: the most letters, or digits with the kind 'digits'. An amount, a sum, a phone and a plate have their own limit
 export function textField({ name, label, value = '', kind = 'text', placeholder = '', maxLength = 80, isOptional = false, unit = '',
   isLocked = false, note = '', warning = '', classes = '', autocomplete = 'off' }) {
   const isNumber = kind in NUMBER_KINDS;

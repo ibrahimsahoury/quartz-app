@@ -12,11 +12,14 @@
 //    save says the moment of those answers (olderOf): never a newer one than what stands in the page, window or no window.
 //  ! A comparison that ends under a window counts AT ONCE when the server has made no restore since that window opened (compared):
 //    then nothing in the window is older, to the database, than what the comparison found. How many restores the server had made when
-//    a window opened is known from the last moment it told, and from its refusals: it refuses a save that said fewer (refused).
+//    a window opened is known from the last moment it told, and from its refusals: it refuses a save that said fewer (refusedAfter).
 //    e.g. refused under window 1, which he closes; window 2 opens before the page was compared, on a slow line: the comparison ends
 //    under window 2, and its save is taken. Without this it said the refused moment again.
 //  ! A save that he sends while such a comparison is still on its way waits for it, and for the next one when that one ended with the
 //    page refused still (untilCompared).
+//  ! What stands in the page is from before a restore as soon as the server has told of a later one (isFromBeforeRestore): then every save
+//    from it is refused. The pages know it too: no tap on such a page opens a window before it was compared (ui/pages.js, isSure). So what
+//    is said above of window 2 is for one that comes by itself, e.g. a notice of the program.
 // ══════════════════════════════════════════════════════════════════════
 import { BEFORE_RESTORE } from './errors.js';
 
@@ -73,10 +76,15 @@ export function createSaidMoments(knownMoment) {
   // → what this reading says now: what a comparison found under a window counts from the moment on that the window's hold is over
   function saidBy(reading) {
     if (reading.later !== undefined && reading.laterOf !== held?.number) {
-      Object.assign(reading, { said: reading.later, later: undefined, isRefused: false });
+      Object.assign(reading, { said: reading.later, later: undefined });
     }
     return reading.said;
   }
+
+  // → does this reading say a moment from before a restore that the server has told of since? The database refuses every save that says it,
+  // until a comparison or a new reading brings another moment. ! Also a reading that came after the refusal: when the server answered the
+  // same as before, it says the moment at which that was known to be true.
+  const isFromBeforeRestore = (reading) => restoresAt(saidBy(reading)) < knownRestores();
 
   // → what a save through this page's connection says now. undefined: nothing stands in the page
   function saidThrough(connection) {
@@ -88,26 +96,17 @@ export function createSaidMoments(knownMoment) {
   // has made no restore since the window opened; else once the hold is over (saidBy).
   function compared(reading, moment) {
     if (held === null || restoresAt(moment) === held.restores) {
-      Object.assign(reading, { said: moment, later: undefined, isRefused: false });
+      Object.assign(reading, { said: moment, later: undefined });
     } else {
       Object.assign(reading, { later: moment, laterOf: held.number });
     }
   }
 
-  // The database refused a save through this page's connection that said `moment`, as one from before a restore (BEFORE_RESTORE).
-  function refused(connection, moment) {
-    refusedAfter = moreOf(refusedAfter, restoresAt(moment));
-    const reading = inPlace.get(connection);
-    if (reading !== undefined && reading.said === moment) {
-      reading.isRefused = true;   // what the page says will be refused again, until a comparison or a new reading brings another moment
-    }
-  }
-
   // → the comparison that a save through this page's connection waits for: the one that is on its way while the database would refuse
-  // what the page says. undefined: none, or the page says something that was not refused
+  // what the page says. undefined: none, or the page says something that is not known to be refused
   function awaitedThrough(connection) {
     const reading = inPlace.get(connection);
-    return reading?.isRefused ? reading.comparing : undefined;
+    return reading !== undefined && isFromBeforeRestore(reading) ? reading.comparing : undefined;
   }
 
   // After a refusal the page is compared at once (ui/pages.js; `comparing` in the reading is that comparison's promise, memory.js). A save
@@ -133,7 +132,7 @@ export function createSaidMoments(knownMoment) {
       return await send(moment);
     } catch (error) {
       if (error.reason === BEFORE_RESTORE) {
-        refused(connection, moment);
+        refusedAfter = moreOf(refusedAfter, restoresAt(moment));
       }
       throw error;
     }
@@ -152,7 +151,7 @@ export function createSaidMoments(knownMoment) {
     inPlace.set(connection, reading);
   }
 
-  return { hold, release, saidThrough, sendThrough, compared, taken };
+  return { hold, release, saidThrough, sendThrough, compared, taken, isFromBeforeRestore };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

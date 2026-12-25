@@ -1,6 +1,7 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📄 app/data/patient-fetch.js — fetch() that gives up: where the internet is weak, a request can hang for minutes without a word.
 //  The few long works are waited for longer, and whoever waits is told that the server is silent (app/ui/windows.js).
+//  ! And what Supabase's library would take for a yes, although it is a failure, reaches it as a failure (withoutFalseYes).
 // ══════════════════════════════════════════════════════════════════════
 const LONGEST_SILENCE_MS = 20_000;
 
@@ -12,6 +13,8 @@ const LONG_WORKS = [
 const LONGEST_WORK_MS = 180_000;
 
 const NO_CONTENT = 204;   // done, and there is nothing to read
+const NOT_FOUND  = 404;
+const NO_GATEWAY = 502;   // whoever is on the way got no answer from the server behind him
 
 const silenceListeners = new Set();
 
@@ -19,6 +22,17 @@ const silenceListeners = new Set();
 export function listenToSilence(tell) {
   silenceListeners.add(tell);
   return () => silenceListeners.delete(tell);
+}
+
+// The library takes a 404 whose body is empty, or a list, for a yes (postgrest-js, issue 295): what was never saved would read as saved.
+// The database says in an object why it refuses, so such a 404 comes from something on the way, and goes on as what it is: nobody answered.
+async function withoutFalseYes(answer) {
+  if (answer.status !== NOT_FOUND) {
+    return answer;
+  }
+  const text = await answer.text();
+  const isFalseYes = text.trim() === '' || text.trim().startsWith('[');
+  return new Response(text, { status: isFalseYes ? NO_GATEWAY : NOT_FOUND, headers: answer.headers });
 }
 
 // The same as fetch(), but it fails after so long without a sign of life. An answer that still arrives, however slowly, is waited for.
@@ -39,14 +53,13 @@ export async function patientFetch(address, options) {
   waitAgain();
   const answer = await fetch(address, { ...options, signal: giveUp.signal }).finally(() => clearTimeout(alarm));
   if (answer.body === null || answer.status === NO_CONTENT) {
-    return answer;
+    return withoutFalseYes(answer);
   }
   waitAgain();
-  const body = answer.body.pipeThrough(new TransformStream({
-    transform: (piece, reader) => { waitAgain(); reader.enqueue(piece); },
-    flush: () => clearTimeout(alarm),
-  }));
-  return new Response(body, answer);   // with the same status and headers
+  const { readable, writable } = new TransformStream({ transform: (piece, reader) => { waitAgain(); reader.enqueue(piece); } });
+  // However the answer ends, whole or broken off, nobody waits for it any more. Its failure reaches whoever reads it, so it is not told here.
+  answer.body.pipeTo(writable).catch(() => {}).finally(() => clearTimeout(alarm));
+  return withoutFalseYes(new Response(readable, answer));   // with the same status and headers
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

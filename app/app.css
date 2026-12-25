@@ -36,7 +36,7 @@ bdi[dir=ltr].moment{white-space:normal}
    ! In a table a word is never cut: the table moves sideways */
 body{overflow-wrap:break-word}
 :is(.crumbs,.shd,.sheet.confirm .sbody,.chip,.stk-chip.fam,.sl-picker,.sr-custbtn,.rt-pickb,.rc-field,.pr-mrow,.sl-iname,.rt-lhead,.iv-cust,.ld-areah,.ld-by,.ld-tname,.rc-stamp,.rc-sthead,
-  .ir-cmeta,.ac-who,.pr-vby,.pp-emp .pill,.nv-pmeta,.sl-leq){overflow-wrap:anywhere;white-space:normal}
+  .ir-cmeta,.ac-who,.pr-vby,.pp-emp .pill,.nv-pmeta,.sl-leq,.rc-kv>span){overflow-wrap:anywhere;white-space:normal}
 :is(.op-st,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh,.sl-dayh,.sr-card>h3){overflow-wrap:anywhere}
 .sheet.asm-sheet .shd h3{white-space:normal}
 :is(.chip,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh) .cn,:is(.ld-areah,.rc-sthead) .pill,.rc-field small{flex:none}

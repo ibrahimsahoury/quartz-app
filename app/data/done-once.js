@@ -33,7 +33,7 @@ export function createDoneOnce() {
     try {
       await send({ number, mark: await hashOf([name, values]) });
     } catch (error) {
-      if (error.isOffline) {
+      if (!error.isRefusal) {
         throw error;   // done or not, nobody knows: the next press asks with the same number
       }
       if (error.reason !== DONE_BEFORE) {

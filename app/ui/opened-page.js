@@ -14,6 +14,12 @@ export const READS_BY_ITSELF = { read: readPlainly, readTrue: readPlainly };
 
 const EMPTY = { reading: null, day: '', failure: null, old: null, isAfterHisSave: false, visit: null };
 
+// → is what stands there from before a restore or a clearing that the server has told of since, e.g. by refusing a save of his? Nothing of it
+// can be saved then. Only of a page that is compared (isCompared): one that he types on is opened again by itself (openTypedAgain).
+// failure: when there is one, only its words stand there
+export const isFromBeforeRestore = ({ isCompared, reading, failure }) =>
+  isCompared && reading !== null && failure === null && reading.isFromBeforeRestore();
+
 // → the page that stands at `address` from now on (its keys: `opened` in ui/pages.js). { page, connection, isTyped }: what findPage found.
 // before: what stands at this address already, or undefined: it stays there, and his tabs go on working, until the new answer is put in place
 export function openedPageAt(address, { page, connection = READS_BY_ITSELF, isTyped }, before = EMPTY) {
@@ -27,8 +33,11 @@ export function openedPageAt(address, { page, connection = READS_BY_ITSELF, isTy
     const day = todayText();
     const take = await page.load?.(recordId, bound);
     return () => {
-      one.day = day;
-      take?.();
+      const isTaken = take?.() !== false;   // false: the page keeps what stands in it (screens/sheet-page.js, loadKept)
+      if (isTaken) {
+        one.day = day;
+      }
+      return isTaken;
     };
   };
   return one;
