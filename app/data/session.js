@@ -5,9 +5,14 @@
 //  driver who signed in more than an hour ago waited a minute for his deliveries to open.
 //
 //    keep(tokens) after signing in · isKept() · accessToken(): what every request carries, or null · end(its): closes it on Supabase too
-//    mark(): which session the phone keeps now · keepsOther(mark): does it keep another one by now?
+//    mark(): which session the phone keeps now · markOfHis(): the same, null when it is another employee's · keepsOther(mark): is it another one by now?
+//    whose(): the employee whose window this is · isOtherIn(): does the phone keep the session of another employee by now?
+//
+//  ! The phone keeps one session for all its windows, and two employees may use it: one works in the browser's tab, and another one signs in
+//    from the icon. So each window remembers whose it is, and what it asks never carries the token of the other one.
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
+import { otherIn } from './errors.js';
 
 const SESSION_KEY     = 'quartz.session';
 const RENEW_BEFORE_MS = 5 * 60 * 1000;   // so early, that no request leaves with a session that ends on its way
@@ -25,10 +30,28 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
   const read = () => JSON.parse(storage.getItem(SESSION_KEY));   // null when nobody is signed in
   const forget = () => storage.removeItem(SESSION_KEY);
 
+  // Who is signed in on this phone: the account's id inside the kept token, or null when nobody is
+  function subject() {
+    const kept = read();
+    return kept === null ? null : claimsOf(kept.accessToken).sub;
+  }
+
+  // Whose this window is: of the one who was signed in when it was opened, then of whoever signs in here. null: nobody's, since he left here
+  let his = subject();
+
+  // ! Not when the phone keeps no session: that one is over, and he is sent out as ever.
+  const isOtherIn = () => his !== null && read() !== null && subject() !== his;
+
   // Its life is counted on the phone's own clock from the moment it came, so a clock that is wrong changes nothing.
-  function keep({ access_token: accessToken, refresh_token: refreshToken }) {
+  function write({ access_token: accessToken, refresh_token: refreshToken }) {
     const { iat: bornAt, exp: endsAt } = claimsOf(accessToken);
     storage.setItem(SESSION_KEY, JSON.stringify({ accessToken, refreshToken, keptAt: now(), lifeMs: (endsAt - bornAt) * 1000 }));
+  }
+
+  // He signed in here.
+  function keep(tokens) {
+    write(tokens);
+    his = subject();
   }
 
   const ask = (path, headers, body) => fetch(`${authAddress}/${path}`, {
@@ -51,11 +74,12 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     if (!answer.ok) {
       throw new Error(`The session was not renewed: ${answer.status}`);
     }
-    keep(tokens);
+    write(tokens);
     return tokens.access_token;
   }
 
-  async function accessToken() {
+  // The token that the phone keeps, or null when nobody is signed in
+  async function keptToken() {
     const kept = read();
     if (kept === null) {
       return null;
@@ -67,6 +91,21 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     return renewing;
   }
 
+  // ! Never the token of another employee than the one who asked: that request fails, and nothing is sent. He may have signed in before it, or
+  // while it waited for the renewal, here or in another window.
+  async function accessToken() {
+    const asker = his;
+    if (isOtherIn()) {
+      throw otherIn();
+    }
+    const token = await keptToken();
+    const isOthers = asker !== null && token !== null && claimsOf(token).sub !== asker;
+    if (isOthers) {
+      throw otherIn();
+    }
+    return token;
+  }
+
   // What tells one session of this phone from the next one: the number that Supabase gave it, the same after every renewal.
   // null when nobody is signed in.
   function mark() {
@@ -74,13 +113,17 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     return kept === null ? null : claimsOf(kept.accessToken).session_id;
   }
 
+  // The same, for this window: null also when the phone keeps the session of another employee, which is not his to end.
+  const markOfHis = () => (isOtherIn() ? null : mark());
+
   // Does the phone keep a session by now that is not the one with this mark? Another window of this phone signed in meanwhile.
   const keepsOther = (its) => read() !== null && mark() !== its;
 
-  // Ends the session with this mark; with no mark given, the one that the phone keeps now.
+  // He leaves this window: it ends the session with this mark; with no mark given, the one that the phone keeps now.
   // ! That one only: the session that another window of this phone began meanwhile stays.
   // Without internet it is still forgotten on this phone.
   async function end(its = mark()) {
+    his = null;
     const kept = read();
     if (kept === null || keepsOther(its)) {
       return;
@@ -89,13 +132,7 @@ export function createSession({ storage, authAddress, publishableKey, fetch, now
     await ask('logout?scope=local', { authorization: `Bearer ${kept.accessToken}` }, {}).catch(console.error);
   }
 
-  // Who is signed in on this phone: the account's id inside the kept token, or null when nobody is
-  function subject() {
-    const kept = read();
-    return kept === null ? null : claimsOf(kept.accessToken).sub;
-  }
-
-  return { keep, accessToken, end, mark, keepsOther, isKept: () => read() !== null, subject };
+  return { keep, accessToken, end, mark, markOfHis, keepsOther, isKept: () => read() !== null, whose: () => his, isOtherIn };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

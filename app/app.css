@@ -36,7 +36,7 @@ bdi[dir=ltr].moment{white-space:normal}
    ! In a table a word is never cut: the table moves sideways */
 body{overflow-wrap:break-word}
 :is(.crumbs,.shd,.sheet.confirm .sbody,.chip,.stk-chip.fam,.sl-picker,.sr-custbtn,.rt-pickb,.rc-field,.pr-mrow,.sl-iname,.rt-lhead,.iv-cust,.ld-areah,.ld-by,.ld-tname,.rc-stamp,.rc-sthead,
-  .ir-cmeta,.ac-who,.pr-vby,.pp-emp .pill,.nv-pmeta,.sl-leq,.rc-kv>span){overflow-wrap:anywhere;white-space:normal}
+  .ir-cmeta,.rc-meta,.ac-who,.pr-vby,.pp-emp .pill,.nv-pmeta,.sl-leq,.rc-kv>span){overflow-wrap:anywhere;white-space:normal}
 :is(.op-st,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh,.sl-dayh,.sr-card>h3){overflow-wrap:anywhere}
 .sheet.asm-sheet .shd h3{white-space:normal}
 :is(.chip,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh) .cn,:is(.ld-areah,.rc-sthead) .pill,.rc-field small{flex:none}
@@ -109,11 +109,22 @@ button.card .cbody{width:100%}
 /* in a window the search box is one line high, not a share of the height */
 .dform .sbody>.search{flex:0 0 auto}
 
-/* «الكمية × السعر = المجموع» stays on one line in a narrow card */
+/* «الكمية × السعر = المجموع» stays on one line in a narrow card. ! When the numbers are too wide for it, it goes on in the next line, and so does a price
+   beside its words. A price that is wider than the whole card (priceLine() in screens/order-lines.js) is written smaller there */
 .nv-eqc{white-space:nowrap}
+.nv-eq,.nv-sp{flex-wrap:wrap}
+.nv-card:not(.open) .nv-long b{font-size:16px}
 .nv-card .nv-eq{gap:3px}
 .nv-card:not(.open) .nv-eqc small{font-size:.62rem}
 .nv-card:not(.open) .nv-eqc b{font-size:.86rem}
+
+/* Sums side by side: each box keeps the share of the row that is drawn for it. ! A number never breaks (above): one that is wider than that share
+   gets the room that it needs, and the box after it goes down a line. */
+.pr-sums,.ac-sboxes,.rc-ptiles,.hhalves{--in-row:2;--between:8px;display:flex;flex-wrap:wrap}
+:root :is(.pr-sums,.ac-sboxes,.rc-ptiles,.hhalves)>*{flex:0 0 calc((100% - var(--between) * (var(--in-row) - 1)) / var(--in-row));min-width:min-content}
+.pr-sums,.rc-ptiles{--in-row:3}
+.hhalves{--between:0px}
+@media (min-width:760px){.rc-ptiles{--in-row:5}}
 
 /* the photos of a return, and what is chosen in a list */
 .rt-pview{padding:0;border:0;background:none;cursor:zoom-in}

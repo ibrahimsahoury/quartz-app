@@ -106,6 +106,11 @@ const openingPage = {
       }
       await keepVersion(app.connection, version, kept, showProgress);
     } catch (error) {
+      if (app.connection.isOtherIn()) {   // ! another employee signed in from another window meanwhile: it opens anew for that one, nobody typed here
+        await leaveOwnEntry();
+        location.reload();
+        await new Promise(() => {});
+      }
       // no internet, trouble in the store, or a full phone: the version on the phone is whole and opens, also one that another window brought
       // meanwhile
       const canOpenWithout = error instanceof ActionError && await keptVersion() !== null;

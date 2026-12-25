@@ -15,7 +15,7 @@
 //    6. CHOOSING HIS OWN PIN
 //    7. STOPPED FOR EVERYBODY
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError } from '../data/connection.js';
+import { ActionError, tellingMayBeDone } from '../data/connection.js';
 import { forgetLook, lookOfIcon } from '../data/look.js';
 import { canUsePasskey, forgetPasskey, keptPasskey, signWithPasskey } from '../data/passkey.js';
 import { letProgramBack } from '../data/program.js';
@@ -94,10 +94,13 @@ const LOGIN_ANSWERS = {
   wrong_code:      WRONG_CODE,
   code_locked:     TOO_MANY_CODES,
 };
+const CODE_MAY_BE_USED = 'وإن لم يُقبل الرمز بعدها فعد إلى الدخول بعد خمس دقائق ليصلك رمز جديد.';
+
+const NOBODY = { username: '', pin: '' };
 
 export function loginPage(app) {
-  // pin: kept only while the owner looks for the code that lets his new phone in
-  const state = { step: 'login', username: '', pin: '' };
+  // pin: kept only while the owner looks for the code that lets his new phone in · renewed: whose new PIN was saved here, while he is not in with it yet
+  const state = { step: 'login', ...NOBODY, renewed: NOBODY };
 
   function moveTo(step) {
     state.step = step;
@@ -166,8 +169,22 @@ export function loginPage(app) {
   }
 
   async function open() {
-    Object.assign(state, { step: 'login', username: '', pin: '' });
+    Object.assign(state, { step: 'login', ...NOBODY, renewed: NOBODY });
     await app.open();
+  }
+
+  // His new PIN, and he comes in with it. save(): sends it with his code or with the owner's approval · refusals: what he reads for each answer but 'ok'
+  // ! Both work once. So when the PIN is saved and only the signing in fails, his next press signs him in and sends nothing else.
+  async function enterWithNewPin(pin, save, refusals) {
+    const { username, renewed } = state;
+    if (renewed.username !== username || renewed.pin !== pin) {
+      const answer = await tellingMayBeDone(save(), PIN_MAY_BE_SAVED);
+      if (answer !== 'ok') {
+        throw new ActionError(refusals[answer]);
+      }
+      state.renewed = { username, pin };
+    }
+    await enter(username, pin);
   }
 
   watchForAnswer(app, state, moveTo);
@@ -179,7 +196,7 @@ export function loginPage(app) {
       forgot: () => moveTo('forgot'),
       install: () => installApp(),
       back: () => {
-        state.pin = '';
+        Object.assign(state, { pin: '', renewed: NOBODY });
         moveTo('login');
       },
       useFinger: async () => {
@@ -195,7 +212,8 @@ export function loginPage(app) {
         }
         await enter(state.username, pin);
       },
-      letPhoneIn: async (form) => openAfter(await app.connection.letPhoneIn(state.username, state.pin, readCode(form))),
+      letPhoneIn: async (form) =>
+        openAfter(await tellingMayBeDone(app.connection.letPhoneIn(state.username, state.pin, readCode(form)), CODE_MAY_BE_USED)),
       askNewPin: (form) => askNewPin(app, state, readUsername(form), moveTo),
       askAgain: () => sendRequest(app, state, moveTo),
       haveCode: () => moveTo('code'),
@@ -203,19 +221,11 @@ export function loginPage(app) {
         state.username = readUsername(form);
         const code = readCode(form);
         const pin = readNewPin(form.elements.pin.value, form.elements.repeated.value);
-        const answer = await app.connection.recover(state.username, code, pin);
-        if (answer !== 'ok') {
-          throw new ActionError(RECOVERY_ANSWERS[answer]);
-        }
-        await enter(state.username, pin);
+        await enterWithNewPin(pin, () => app.connection.recover(state.username, code, pin), RECOVERY_ANSWERS);
       },
       choosePin: async (form) => {
         const pin = readNewPin(form.elements.pin.value, form.elements.repeated.value);
-        const answer = await app.connection.chooseNewPin(state.username, pin);
-        if (answer !== 'ok') {
-          throw new ActionError('لم يعد هذا الطلب صالحاً. أرسل طلباً جديداً.');
-        }
-        await enter(state.username, pin);
+        await enterWithNewPin(pin, () => app.connection.chooseNewPin(state.username, pin), CHOOSING_ANSWERS);
       },
     },
   };
@@ -265,6 +275,8 @@ const RECOVERY_ANSWERS = {
   wrong:  WRONG_CODE,
   locked: TOO_MANY_CODES,
 };
+const CHOOSING_ANSWERS = { not_approved: 'لم يعد هذا الطلب صالحاً. أرسل طلباً جديداً.' };
+const PIN_MAY_BE_SAVED = 'وإن لم تُقبل المحاولة التالية فقد يكون رقمك السري الجديد حُفظ، فجرّب الدخول به.';
 
 // the same words for every username, so nobody learns which ones exist
 const REQUEST_SENT = 'وصل طلبك إلى المدير. وإن كنت المدير فسيصل رمز إلى بريدك.';
@@ -373,6 +385,7 @@ export const PIN_CHANGE_ANSWERS = {
   wrong:  'الرقم السري الحالي غير صحيح.',
   locked: 'محاولات خاطئة كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى.',
 };
+const PIN_MAY_BE_CHANGED = 'وإن رُفض رقمك الحالي بعدها فقد يكون الرقم الجديد حُفظ.';
 
 // The three boxes of a PIN change, here and in «حسابي».
 export const pinChangeFields = () => html`
@@ -384,7 +397,7 @@ export async function changePin(app, form) {
   if (newPin === oldPin) {
     throw new ActionError('الرقم الجديد هو نفسه الحالي. اختر رقماً آخر.');
   }
-  const answer = await app.connection.changeMyPin(oldPin, newPin);
+  const answer = await tellingMayBeDone(app.connection.changeMyPin(oldPin, newPin), PIN_MAY_BE_CHANGED);
   if (answer !== 'ok') {
     throw new ActionError(PIN_CHANGE_ANSWERS[answer]);
   }

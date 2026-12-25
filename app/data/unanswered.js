@@ -73,7 +73,7 @@ async function fateOf(requestId, askWhatBecameOf) {
 const markOf = (name, { request_id: _id, ...values }) => hashOf([name, values]);
 
 // storage: phone-memory.js, so closing the program in the middle changes nothing
-// whose(): the id of whoever is signed in on this phone now, or null when that is not known (then every sending counts as his, as it
+// whose(): the id of the employee whose window this is (session.js), or null when that is not known (then every sending counts as his, as it
 //   did before the list knew whose they are)
 export function createUnanswered(storage, now = Date.now, whose = () => null) {
   // [{ name, mark, requestId, sentAt, by }], everybody's. by: whose sending it is; one of the program before this says nothing

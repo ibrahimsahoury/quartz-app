@@ -39,7 +39,7 @@ export async function keepLook({ look, heldUntil, isHis = false }) {
   await copies.put(LOOK_NOTE, new Response(look)).catch(console.error);   // a full phone: its notifications show the picture before it
   // the page that the app opens, and its picture, for a day without internet
   for (const address of [lookFile(look), lookFile(look, ICON)]) {
-    if (await copies.match(address) === undefined) {
+    if (await copies.match(address, { ignoreSearch: true }) === undefined) {   // shell/service-worker.js keeps the page under its hash
       await copies.add(address).catch(() => null);   // null: no internet now, so it comes another time
     }
   }

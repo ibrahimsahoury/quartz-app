@@ -123,6 +123,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
 
   // He has a window open, or writes in a box of the page: drawing it anew now would disturb him, unless he waits for that himself.
   const isBusy = () => waitingPapers === 0 && (isWindowOpen() || (waitingTaps === 0 && isWriting()));
+  const isLeftAlone = () => document.hidden || opened === null || opened.doubts > 0 || isBusy();   // or nobody looks, or it is being read
 
   // ! It ends together with his window: what he sees then is corrected at once, before he presses on it.
   async function untilFree(one) {
@@ -417,8 +418,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // than this is compared again; without internet at every call, until the server answers. A page that could not be opened then comes by itself.
   // ! No tap waits for that, unless the page is from before a restore (isSure): he may have come back only to press something.
   function keepTrue(longestMs) {
-    const isLeftAlone = document.hidden || opened === null || opened.doubts > 0 || isBusy();
-    if (isLeftAlone) {
+    if (isLeftAlone()) {
       return;
     }
     if (opened.reading === null) {
@@ -469,6 +469,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     shownAddress,
     // Reads the page's data again and draws it.
     refresh: () => show(shownAddress()),
+    // The same by itself, while he does something else: not when it would disturb him, nor when the page is being read already.
+    refreshIfFree: () => !isLeftAlone() && pages.refresh(),
     // The same after something that he saved himself: what he presses meanwhile goes on, though the page changes (ui/pressed.js).
     // isHere: of rememberPlace(), from before it was sent. Without it the work belongs to no page, e.g. to the line under the top bar.
     showSaved: (isHere = () => false) => showAnew(isHere, true),

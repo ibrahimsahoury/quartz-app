@@ -103,7 +103,7 @@ export const untilWindowsClose = (longestMs) => new Promise((resolve) => {
 });
 
 // → a promise: no window is left on the screen (he closed the last one, or the program took them all away).
-const untilNoWindowIsLeft = () => new Promise((resolve) => { document.addEventListener(CLOSED, resolve, { once: true }); });
+export const untilNoWindowIsLeft = () => new Promise((resolve) => { document.addEventListener(CLOSED, resolve, { once: true }); });
 
 // work() runs every time the last window is closed.
 export const whenWindowsClose = (work) => document.addEventListener(CLOSED, work);
@@ -152,8 +152,8 @@ const LONGEST_WORK_MS = 30 * 1000;
 // the form open. actions: {name: (button, form, close) => …} for data-act buttons inside; an ActionError is shown too.
 // buttons: [{act, label, look, isDisabled}] more of them beside the saving one. size: 'sm', '', 'lg' or 'xl'. saveLabel '' = nothing to save, only a
 // choice to make, so closing asks nothing; cancelLabel '' = no such button. askToClose(): asked before a changed form closes (typed in, or
-// holding something else than before the first button inside it was pressed: ui/form-content.js); false keeps it open. hasUnsaved(): for a window
-// whose saving buttons stand inside it, so that its saveLabel is '': would closing it lose something? Then it asks as well.
+// holding something else than before the first button inside it was pressed: ui/form-content.js); false keeps it open. hasUnsaved(): would closing it
+// lose something? It decides instead, for a form that shows more or less than it would save (a search, families, a fold), or that saves inside it.
 // isPaper: nothing in it can be changed, and its main button makes a file of it: he may read on and close it meanwhile. → the <form>
 export function openForm({ title, headline = null, fields, onSave, actions = {}, buttons = [], size = '', classes = '',
   saveLabel = 'حفظ', cancelLabel = 'إلغاء', askToClose = askToLoseChanges, isPaper = false, hasUnsaved = null }) {

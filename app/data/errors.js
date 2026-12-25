@@ -46,6 +46,12 @@ export const EARLIER_SAVED = 'earlier_saved';
 export const CHANGING = 'changing';
 // He went on to something else while what he had pressed was still being read: it ends there, and nobody is told (whileWanted below).
 export const LEFT = 'left';
+// A server function broke down, maybe after it did what it was asked (functionError below).
+export const BROKE_DOWN = 'broke_down';
+// Another employee signed in from another window of this phone, and this window is still of the one before (session.js): nothing is sent under the
+// other one's name. ! No refusal of the server, nor an answer that never came: an earlier try of the same thing may have been saved.
+export const OTHER_IN = 'other_in';
+const OTHER_IN_TEXT = 'سُجّل الدخول باسم موظف آخر من نافذة أخرى على هذا الجهاز، فلم يتم الإجراء.';
 
 // ──────────────────────────────────────────────────────────────────────
 //  2. THE ERROR OF A SCREEN
@@ -53,7 +59,7 @@ export const LEFT = 'left';
 export class ActionError extends Error {
   // isOffline: the answer never arrived, so it is not known whether the action was saved. Send it again as it was.
   // reason: 'duplicate', 'in_use', 'chosen_gone', 'not_allowed', 'looking', 'at_once', 'too_large', SAVED_BEFORE, SENT_OUT, EARLIER_SAVED, CHANGING,
-  // LEFT, NOT_KEPT (phone-store.js) or ''
+  // LEFT, BROKE_DOWN, OTHER_IN, NOT_KEPT (phone-store.js) or ''
   // isRefusal: the server itself said no, so nothing was saved: the database (databaseRefusal), or Storage to a photo (photoError). ! Only this
   // lets a sending be forgotten (unanswered.js, done-once.js) and a delivery be shown as refused (delivery-outbox.js): an error that is neither
   // this nor offline, e.g. a mistake in the program or a photo that Storage could not take now, proves nothing.
@@ -67,6 +73,8 @@ export class ActionError extends Error {
 
 // What the database itself refused, as he reads it
 export const databaseRefusal = (message, reason = '') => new ActionError(message, false, reason, true);
+
+export const otherIn = () => new ActionError(OTHER_IN_TEXT, false, OTHER_IN);
 
 export const stillChanging = () => new ActionError('تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.', false, CHANGING);
 
@@ -104,6 +112,18 @@ export async function whileWanted(isWanted, read) {
   throw new ActionError('', false, LEFT);
 }
 
+// For what goes with something that works once: a code, an approval, his old PIN. Pressed again it is refused, also when the first press was done and
+// only its answer did not come. asked: the answer on its way · more: what he reads after a failure that does not tell whether it was done: that it may
+// be, and where he sees it. → what `asked` gave
+export async function tellingMayBeDone(asked, more) {
+  try {
+    return await asked;
+  } catch (error) {
+    const mayBeDone = error.isOffline || error.reason === BROKE_DOWN;
+    throw mayBeDone ? new ActionError(`${error.message} ${more}`, error.isOffline, error.reason) : error;
+  }
+}
+
 // Does this failure say that what he sees may be old? The server refused what he saved, or an earlier try of his stands saved.
 // ! Nothing else does: no answer came, Storage could not take a photo of it now, the program made a mistake.
 export const tellsOfNews = (error) => error.isRefusal === true || error.reason === EARLIER_SAVED;
@@ -139,8 +159,15 @@ export function noAnswer(came) {
   return new ActionError(NO_ANSWER_TEXT, true);
 }
 
+// The phone's own session refused its token to this request, so it never left (session.js). Supabase's library hands that on in a wrapping of its
+// own: the words stand in its message, or in the `context` of a question to a server function.
+const isOfOtherIn = (error) => [error, error.context].some((one) => String(one?.message).includes(OTHER_IN_TEXT));
+
 // The refusals are written in Arabic, for the employee. Anything else is technical and is not shown: he reads unknownText.
 export function readableError(error, status, unknownText = BUG_TEXT) {
+  if (isOfOtherIn(error)) {
+    return otherIn();
+  }
   const isOffline = status === 0 || error.name === 'FunctionsFetchError' || error.name === 'StorageUnknownError';
   if (isOffline) {
     return new ActionError(NO_INTERNET_TEXT, true);
@@ -158,6 +185,16 @@ export function readableError(error, status, unknownText = BUG_TEXT) {
   }
   console.error(error);
   return new ActionError(unknownText);
+}
+
+const BREAKDOWN = 500;   // the statuses from it on
+
+// The failure of a server function (supabase/functions). It answers 400 to a question that it can't read, before it does anything.
+// ! 500 says that it broke down, and not whether that was after it had done what it was asked.
+export function functionError(error) {
+  const status = error.context?.status ?? 0;   // without a status nothing whole arrived: it was cut on its way
+  const told = readableError(error, status);
+  return status >= BREAKDOWN && !told.isOffline ? new ActionError(told.message, false, BROKE_DOWN) : told;
 }
 
 // The database's gate (PostgREST) writes every refusal with these four parts, also the empty ones. Something on the way writes its own words.
@@ -186,7 +223,8 @@ export function databaseError(error, status) {
     return noAnswer(error);
   }
   const told = readableError(error, status, UNKNOWN_TEXT);
-  return told.isOffline ? told : databaseRefusal(told.message, told.reason);
+  const isNotItsWord = told.isOffline || told.reason === OTHER_IN;
+  return isNotItsWord ? told : databaseRefusal(told.message, told.reason);
 }
 
 // What Storage itself says no to, by the number in its answer's body (the answer's own status does not tell its reasons apart): a name or a kind that

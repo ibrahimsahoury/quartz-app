@@ -30,8 +30,8 @@
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
 import {
-  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, GONE_TEXT, isObject, noAnswer, photoError, readableError, readAnswer, readSomething,
-  REASONS, stillChanging,
+  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, functionError, GONE_TEXT, isObject, noAnswer, photoError, readableError, readAnswer,
+  readSomething, REASONS, stillChanging,
 } from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { createOwnSession } from './own-session.js';
@@ -40,7 +40,8 @@ import { createUnanswered } from './unanswered.js';
 
 // the screens know only this file
 export {
-  ActionError, CHANGING, LEFT, readAfterRefusal, SAVED_BEFORE, SENT_OUT, tellFailure, tellsOfNews, TOO_OLD_TEXT, whileWanted,
+  ActionError, CHANGING, LEFT, OTHER_IN, readAfterRefusal, SAVED_BEFORE, SENT_OUT, tellFailure, tellingMayBeDone, tellsOfNews, TOO_OLD_TEXT,
+  whileWanted,
 } from './errors.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -68,7 +69,7 @@ function deviceToken(storage) {
 async function askServer(supabase, name, body) {
   const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
-    throw readableError(error, error.context?.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
+    throw functionError(error);
   }
   if (!isObject(data)) {
     throw noAnswer(data);
@@ -160,7 +161,7 @@ async function changeMyPin(supabase, storage, oldPin, newPin) {
 // ! Closes the session in the database first. Without internet it is still forgotten on this phone.
 async function logOut(supabase, session, storage, its) {
   if (session.keepsOther(its)) {
-    return;
+    return session.end(its);   // nothing of the other one ends: only this window is nobody's from now on
   }
   forgetLock(storage);
   // ! log_out carries the token that the phone keeps by then: a due one is renewed first, and he may sign in from another window meanwhile.
@@ -416,8 +417,8 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
   const askLogin = (body) => askLoginServer(supabase, body).then(({ result }) => result);
   const forgottenPin = (action, username, more = {}) => askLogin({ action, username, device_token: deviceToken(storage), ...more });
 
-  const once = { unanswered: createUnanswered(storage, Date.now, session.subject), doOnce: createDoneOnce() };   // the list knows whose each sending is
-  const own = createOwnSession();   // a session's questions end with it; not asked of what needs no session, nor of who is signed in
+  const once = { unanswered: createUnanswered(storage, Date.now, session.whose), doOnce: createDoneOnce() };   // the list knows whose each sending is
+  const own = createOwnSession(session.isOtherIn);   // a session's questions end with it; not asked of what needs no session, nor of who is signed in
   const signIn = (who) => logIn(supabase, session, storage, deviceLabel, who);   // who: as logIn() takes it
 
   // What is asked for whoever is signed in: the rows and the actions of the open year (null) or of the closed one that he looks at, and
@@ -460,12 +461,13 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     logIn:        (username, pin, iconLook) => signIn({ action: 'login', username, pin, icon_look: iconLook }),
     letPhoneIn:   (username, pin, code) => signIn({ action: 'let_phone_in', username, pin, code }),
     // ! his session ends for this phone in the moment he presses, not when the server has answered
-    logOut:       (its = session.mark()) => { own.begin(); return logOut(supabase, session, storage, its); },
-    sessionMark:  () => session.mark(),   // which session the phone keeps now (session.js)
+    logOut:       (its = session.markOfHis()) => { own.begin(); return logOut(supabase, session, storage, its); },
+    sessionMark:  () => session.markOfHis(),   // which session of his the phone keeps now (session.js)
+    isOtherIn:    () => session.isOtherIn(),   // or the one of another employee, who signed in from another window?
     keepsOtherSession: (its) => session.keepsOther(its),   // another one by now than the one with this mark?
     numberToSign: () => askLoginServer(supabase, { action: 'passkey_challenge' }).then(({ challenge }) => challenge),
     logInWithPasskey: (signed) => signIn({ action: 'passkey_login', ...signed }),
-    checkMyPin:   (pin) => checkMyPin(supabase, storage, pin),
+    checkMyPin:   (pin) => own.reading(() => checkMyPin(supabase, storage, pin)),   // ! the PIN that the phone knows is of whoever signed in last
     hasOwner:     () => askLogin({ action: 'has_owner' }).then((answer) => answer === 'yes'),
     isProgramStopped: () => askLogin({ action: 'is_program_stopped' }).then((answer) => answer === 'yes'),
     offerLook:    () => offerLook(supabase, storage),
