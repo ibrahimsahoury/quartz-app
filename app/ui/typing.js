@@ -8,7 +8,7 @@
 //    2. WRITING IN A BOX
 //    3. LISTENING
 // ══════════════════════════════════════════════════════════════════════
-import { latinDigits, PIECES_DIGITS, withoutMarks } from './text.js';
+import { latinDigits, PIECES_DIGITS, STOCK_DIGITS, withoutMarks } from './text.js';
 import { warn } from './windows.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ import { warn } from './windows.js';
 const KINDS = {
   digits:  { shape: /^\d*$/, most: 20 },                    // a PIN, the number of a colour or of a cheque
   pieces:  { shape: /^[\d.,]*$/, most: PIECES_DIGITS },
-  balance: { shape: /^-?[\d.,]*$/, most: 8 },               // pieces that may be below zero
+  balance: { shape: /^-?[\d.,]*$/, most: STOCK_DIGITS },    // pieces that may be below zero
   amount:  { shape: /^[\d,]*(\.\d{0,3})?$/, most: 9 },      // money or a weight, to the fils or the gram
   phone:   { shape: /^\+?[\d -]*$/, most: 15 },
   plate:   { shape: /^[\d -]*$/, most: 12 },

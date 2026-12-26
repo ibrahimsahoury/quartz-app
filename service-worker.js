@@ -5,7 +5,8 @@
 //  Two kinds of files under the one address:
 //    program/…   downloaded after signing in by app/data/program.js, and given from the phone only. Each version stands whole in a copy of
 //                its own, and a window goes on with the one that it was opened from, also when another window has brought a newer one
-//    the rest    the login page: from the internet first, so a new one shows at once; the last that came whole when there is no answer
+//    the rest    the login page: from the phone at once when it is there whole, so nobody waits for the host, or for its trouble. A new one comes
+//                behind it, whole too, and shows the next time. Whatever is not on the phone comes from the internet
 //  ! No data of the factory is kept here. The one list that stays on the phone is a driver's own deliveries, without prices
 //    (app/screens/delivery-data.js).
 // ══════════════════════════════════════════════════════════════════════
@@ -25,6 +26,7 @@ const LOGIN_COPY   = 'quartz-login';
 const PROGRAM_COPY = 'quartz-program';    // how the name of every copy of the program begins: app/data/program.js makes them
 const HOME         = self.registration.scope;
 const LOGIN_LIST   = `${HOME}hashes.json`;    // the hash of every file of the login page: tools/build.js writes it
+const AT_ONCE_NOTE = `${HOME}at-once`;        // there as long as this phone had room for every new login page (keepPublished)
 const PROGRAM      = `${HOME}program/`;
 const VERSION_FILE = `${PROGRAM}version.json`;
 const LOOK_NOTE    = `${HOME}look`;           // which look the app has on this phone: app/data/look.js writes it
@@ -60,11 +62,15 @@ async function removeOldCopies() {
 //  3. THE COPY OF THE LOGIN PAGE
 // ──────────────────────────────────────────────────────────────────────
 // Each file stands there under its hash, e.g. …/app/entry.js?3f2a…, so the files of a new login page come beside those of the one before it.
-// The list of this copy, address → hash, is written last: from that moment on the new files are given, all of them at once.
+// The list of this copy, address → hash, is written last: whoever opens the login page from that moment on gets the new one, all of it. The list
+// names every page (…/7/ is one for each look), also those that this phone has not opened yet, and does not keep.
 // ! Until 2026-12-25 they stood there without a hash, as they came: a phone from before has them so until it was online once.
 const LOGIN_LOCK = 'quartz.login-page';
 
 const underHash = (address, hash) => `${address}?${hash}`;
+
+// e.g. …/program/app/index.html?copy=quartz-program-17… → …/program/app/index.html
+const withoutQuery = (address) => address.split(/[?#]/)[0];
 
 // The address alone, and a page by its folder. e.g. …/7/index.html?x=1 → …/7/
 function plainAddress(address) {
@@ -93,6 +99,10 @@ async function publishedFile(copies, address, hash) {
   return came;
 }
 
+// As the phone keeps a file: without the host's word that a browser may go on with it for 10 minutes. ! The iPhone's engine takes it from its own
+// memory that long, past this service worker: a new page with the code of the one before it.
+const asKept = (answer) => new Response(answer.body, { headers: { 'content-type': answer.headers.get('content-type') } });
+
 // → path → hash. ! Something else in its place is no list: an empty one would take the whole copy away.
 async function publishedList() {
   const answer = await fetch(LOGIN_LIST, { cache: 'no-store' });
@@ -103,6 +113,25 @@ async function publishedList() {
   return list;
 }
 
+// ! A phone that is full can't take a new login page. From then on it comes from the internet first, as long as there is no room for it: nobody
+// stays with an old one. The note tells it by going away, for that needs no room.
+async function write(copies, address, answer) {
+  try {
+    await copies.put(address, answer);
+  } catch (error) {
+    await copies.delete(AT_ONCE_NOTE);
+    throw error;
+  }
+}
+
+// The same for a list or a note, where another one stands or none. When nothing is new nothing is written, and a full phone, too, opens at once.
+async function writeText(copies, address, text) {
+  const there = await copies.match(address);
+  if (await there?.text() !== text) {
+    await write(copies, address, new Response(text));
+  }
+}
+
 // page: the address that he opened, e.g. …/7/
 async function keepPublished(page) {
   const published = await publishedList();
@@ -111,18 +140,21 @@ async function keepPublished(page) {
 
   // 1. Every file, and of the pages (their addresses end with /) this one and those that the phone has already
   const pages = [page, ...before].map(plainAddress);
-  const wanted = Object.entries(published)
-    .map(([path, hash]) => [new URL(path, HOME).href, hash])
-    .filter(([address]) => !address.endsWith('/') || pages.includes(address));
+  const all = Object.entries(published).map(([path, hash]) => [new URL(path, HOME).href, hash]);
+  const wanted = all.filter(([address]) => !address.endsWith('/') || pages.includes(address));
 
   // 2. What is not there yet. ! The list comes last: one file that does not come, or finds no room, and the login page before it stays
   const missing = wanted.filter(([address, hash]) => !before.includes(underHash(address, hash)));
-  await Promise.all(missing.map(async ([address, hash]) => copies.put(underHash(address, hash), await publishedFile(copies, address, hash))));
-  await copies.put(LOGIN_LIST, new Response(JSON.stringify(Object.fromEntries(wanted))));
+  await Promise.all(missing.map(async ([address, hash]) =>
+    write(copies, underHash(address, hash), asKept(await publishedFile(copies, address, hash)))));
+  await writeText(copies, LOGIN_LIST, JSON.stringify(Object.fromEntries(all)));
+  await writeText(copies, AT_ONCE_NOTE, '');
 
-  // 3. The files of the ones before it go. What app/data/look.js keeps here stays: it has no hash, and the list does not name it
-  const addresses = wanted.map(([address]) => address);
-  const rightOnes = wanted.map(([address, hash]) => underHash(address, hash));
+  // 3. The files of the ones before it go, once no window was opened from them. What app/data/look.js keeps here stays: it has no hash, and the
+  //    list does not name it
+  const addresses = all.map(([address]) => address);
+  const inUse = [...listOfWindow.values()].flatMap((list) => Object.entries(list));
+  const rightOnes = [...wanted, ...inUse].map(([address, hash]) => underHash(address, hash));
   const old = before.filter((address) => !rightOnes.includes(address) && (address.includes('?') || addresses.includes(plainAddress(address))));
   await Promise.all(old.map((address) => copies.delete(address)));
 }
@@ -131,11 +163,14 @@ async function keepPublished(page) {
 // ! A browser without locks (Safari before 15.4, Firefox before 96) does it at once.
 const inTurn = (work) => (self.navigator.locks === undefined ? work() : self.navigator.locks.request(LOGIN_LOCK, work));
 
-// The first copy, while the service worker is installed. Where a list is already, the one before it is at work on the same copy.
+// The first copy, while the service worker is installed. Where a list is already, the one before it is at work on the same copy, and keeps it
+// whole. ! Until 2026-12-26 a service worker left no note there.
 async function keepFirst() {
   const copies = await caches.open(LOGIN_COPY);
   if (await copies.match(LOGIN_LIST) === undefined) {
     await keepPublished(HOME);
+  } else {
+    await writeText(copies, AT_ONCE_NOTE, '');
   }
 }
 
@@ -149,20 +184,77 @@ async function orStay(work) {
   }
 }
 
+// The list of the login page that this phone has whole, address → hash. It names nothing where there is none.
+async function keptList(copies) {
+  const list = await copies.match(LOGIN_LIST);
+  return list === undefined ? {} : list.json();
+}
+
 // → what this phone has for an address of the login page, or undefined
 async function keptLoginFile(address) {
   const copies = await caches.open(LOGIN_COPY);
-  const list = await copies.match(LOGIN_LIST);
-  const hashes = list === undefined ? {} : await list.json();
-  return await copies.match(underHash(address, hashes[address])) ?? copies.match(address);
+  const list = await keptList(copies);
+  return await copies.match(underHash(address, list[address])) ?? copies.match(address);
 }
 
 // ──────────────────────────────────────────────────────────────────────
 //  4. GIVING A FILE
 // ──────────────────────────────────────────────────────────────────────
-// The few files that the program does not bring (the fonts) are open, and kept with the login page. copy: undefined on a new phone
+// A window of the login page → the list that its page was given from. ! All its files come from the same login page, also when a newer one has
+// come whole meanwhile: the page of one with a file of the other may open nothing. FROM_HOST in the place of a list: its page is newer than the
+// one that the phone has, so its files come from the host, and no older one instead.
+// A window that is not here was opened by the service worker before this one, or on a full phone, or this one was stopped in the middle: each
+// file comes from the internet first.
+const listOfWindow = new Map();
+const FROM_HOST = {};
+const IN_TROUBLE = 500;   // from this status on the host says that it can't answer now, e.g. 503: that is no file
+
+// The host's answer. kept: what the phone has in its place, for when no answer comes, or only word of the host's trouble; undefined: nothing
+async function fromHost(request, kept) {
+  const asked = fetch(request);
+  const answer = await asked.catch(() => undefined);
+  const isAnswer = answer !== undefined && answer.status < IN_TROUBLE;
+  return isAnswer || kept === undefined ? asked : kept;
+}
+
+// A window of the login page opens: from the phone at once, when the login page is there whole.
+async function loginPage(request, windowId) {
+  const address = plainAddress(request.url);
+  const copies = await caches.open(LOGIN_COPY);
+  const list = await keptList(copies);
+  const page = await copies.match(underHash(address, list[address]));
+  const kept = page ?? await copies.match(address);
+  if (!windowId) {   // Safari before 16 does not name it: nobody could tell which login page its files belong to
+    return fromHost(request, kept);
+  }
+  const isAtOnce = await copies.match(AT_ONCE_NOTE) !== undefined;
+  const opened = isAtOnce && page !== undefined ? page : await fromHost(request, kept);
+  const isNewer = opened !== kept && await hashOf(opened.clone()) !== list[address];
+  if (isNewer) {
+    listOfWindow.set(windowId, FROM_HOST);
+  } else if (opened === kept || isAtOnce) {
+    listOfWindow.set(windowId, list);
+  }
+  return opened;
+}
+
+// What a window of the login page asks for, and the pictures of the looks for a window of the program
+async function loginFile(request, windowId) {
+  const list = listOfWindow.get(windowId);
+  if (list === FROM_HOST) {
+    return fetch(request);
+  }
+  const address = plainAddress(request.url);
+  const copies = await caches.open(LOGIN_COPY);
+  return await copies.match(underHash(address, list?.[address])) ?? fromHost(request, await keptLoginFile(address));
+}
+
+// A file of the program, from one of its copies. copy: undefined on a new phone. The few that the program does not bring (the fonts) are open, and
+// kept with the login page.
+// ! By its whole address: with ignoreSearch Chrome looks through all the files of a copy for each one that is asked for, 0.1 seconds become 0.3.
 async function fileFrom(copy, request) {
-  const file = await caches.match(request, { cacheName: copy, ignoreSearch: true });
+  const address = withoutQuery(request.url);
+  const file = await caches.match(address, { cacheName: copy }) ?? await keptLoginFile(address);
   return file ?? await caches.match(request, { ignoreSearch: true }) ?? fetch(request);
 }
 
@@ -182,18 +274,6 @@ async function programFile(request, clientId) {
   const window = await self.clients.get(clientId);
   const copy = window === undefined ? null : copyInAddress(window.url);
   return fileFrom(copy ?? await newestCopy(), request);
-}
-
-async function loginFile(request) {
-  try {
-    return await fetch(request);
-  } catch (error) {
-    const copy = await keptLoginFile(plainAddress(request.url));
-    if (copy === undefined) {
-      throw error;
-    }
-    return copy;
-  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -241,10 +321,10 @@ self.addEventListener('fetch', (event) => {
   }
   const isProgram = request.url.startsWith(PROGRAM);
   if (request.mode === 'navigate') {
-    event.respondWith(isProgram ? programPage(request) : loginFile(request));
+    event.respondWith(isProgram ? programPage(request) : loginPage(request, event.resultingClientId));
     event.waitUntil(isProgram ? removeOldCopies() : orStay(() => inTurn(() => keepPublished(request.url))));
   } else {
-    event.respondWith(isProgram ? programFile(request, event.clientId) : loginFile(request));
+    event.respondWith(isProgram ? programFile(request, event.clientId) : loginFile(request, event.clientId));
   }
 });
 self.addEventListener('push', (event) => event.waitUntil(showMessage(event.data.json())));

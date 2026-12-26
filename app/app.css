@@ -8,10 +8,12 @@
 /* a button whose work is not finished: a second tap does nothing (ui/windows.js) */
 [data-act][aria-busy=true]{opacity:.6;cursor:progress}
 
-/* what a tap made live takes no tap for a moment, so the second tap of a double tap presses nothing (ui/double-tap.js). The keyboard goes on.
-   ! important: the notice's own rule says by its id that it takes taps */
-body.resting,body.resting *{pointer-events:none!important}
-/* during that rest a tap falls on the page itself: two of them must not make an iPhone zoom in. Two fingers zoom as ever */
+/* The second tap of a double tap presses nothing (ui/double-tap.js): it falls on something empty that lies over everything for a moment, over the
+   whole page when a window or a notice comes up, over the spot of his tap when a window closed or another page came. The keyboard goes on */
+body.resting::after,.tapped-spot{content:"";position:fixed;z-index:100}
+body.resting::after{inset:0}
+.tapped-spot{border-radius:50%;-webkit-tap-highlight-color:transparent}
+/* two taps on it, or on the page itself, must not make an iPhone zoom in. Two fingers zoom as ever */
 html{touch-action:manipulation}
 
 /* a page drawn from what was read before waits for the server (ui/pages.js): a thin line, only when that takes longer than a moment */
@@ -29,22 +31,27 @@ html{touch-action:manipulation}
    columns; one between words (.whole, ui/html.js) never */
 bdi[dir=ltr]:not(td *),.whole{white-space:nowrap}
 bdi.long{white-space:normal}
-bdi[dir=ltr].moment{white-space:normal}
 
 /* A name or a remark may be one word as long as its box takes: a customer's name without spaces, the address of a place on the map. It goes on in
    the next line, so every letter of it can be read. In a row it gets narrow, and the number or the sign beside it stays whole.
    ! In a table a word is never cut: the table moves sideways */
 body{overflow-wrap:break-word}
-:is(.crumbs,.shd,.sheet.confirm .sbody,.chip,.stk-chip.fam,.sl-picker,.sr-custbtn,.rt-pickb,.rc-field,.pr-mrow,.sl-iname,.rt-lhead,.iv-cust,.ld-areah,.ld-by,.ld-tname,.rc-stamp,.rc-sthead,
-  .ir-cmeta,.rc-meta,.ac-who,.pr-vby,.pp-emp .pill,.nv-pmeta,.sl-leq,.rc-kv>span){overflow-wrap:anywhere;white-space:normal}
+:is(.crumbs,.shd,.sheet.confirm .sbody,.chip,.stk-chip.fam,.sl-picker,.sr-custbtn,.rt-pickb,.pr-mrow,.sl-iname,.rt-lhead,.iv-cust,.ld-areah,.ld-by,.ld-tname,.rc-stamp,.rc-sthead,
+  .ir-cmeta,.rc-meta,.ac-who,.pr-vby,.pp-emp .pill,.sl-leq){overflow-wrap:anywhere;white-space:normal}
+:is(.rc-kv,.nt-pair,.nv-pmeta>div)>span:first-child{flex:none;max-width:60%}   /* a row of a name and its value: the name keeps its words, */
+:is(.rc-kv,.nt-pair,.nv-pmeta>div)>b{margin-inline-start:auto;text-align:end;overflow-wrap:anywhere}   /* and a value of many words goes on under itself, at the left */
 :is(.op-st,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh,.sl-dayh,.sr-card>h3){overflow-wrap:anywhere}
 .sheet.asm-sheet .shd h3{white-space:normal}
-:is(.chip,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh) .cn,:is(.ld-areah,.rc-sthead) .pill,.rc-field small{flex:none}
+:is(.chip,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh) .cn,:is(.ld-areah,.rc-sthead) .pill{flex:none}
 /* The window that chooses a customer: the balance line of a card is three pieces (its label, the number with its coin, whose side it is).
    A balance of twelve digits doesn't fit beside the other two on a phone: the line goes on between the pieces, and each piece stays whole */
 .nv-ccard .nv-cbal{white-space:normal}
 .nv-ccard .nv-cbal>*{white-space:nowrap}
 .ac-who{max-width:14em}
+
+/* facts beside each other (factLine() in ui/parts.js): each stays whole while it fits, and the dot is the ground of the space between two of them */
+.fact{display:inline-block;max-width:100%}
+.dot{font-style:normal;word-spacing:9px;background:radial-gradient(circle,currentColor 1.4px,transparent 1.9px) center/100% 100% no-repeat}
 
 /* a line under a window's title */
 .shd .sub{margin:4px 0 0;color:var(--muted);font-size:.92rem}
@@ -74,10 +81,11 @@ body{overflow-wrap:break-word}
 .asm-card{--inside:365px}
 .colr{--inside:281px}
 
-/* The place of a long table's rows that aren't drawn yet (ui/long-table.js). Until a row was measured it counts as high as the highest:
-   on a page that is too short for a moment he would be thrown up */
+/* The place of a long table's rows (ui/long-table.js), or of a long list's cards (ui/long-cards.js), that aren't drawn yet. Until a row or a
+   card was measured it counts as high as the highest: on a page that is too short for a moment he would be thrown up */
 [data-more-rows]{visibility:hidden}
 [data-more-rows]>tr{height:calc(var(--rows)*var(--row-px,120px))}
+div[data-more-rows]{grid-column:1/-1;height:calc(var(--rows)*var(--row-px,900px));overflow-anchor:none}
 
 /* cards that are buttons here: the look of the prototype's cards */
 button.card{font:inherit;color:inherit;width:100%;cursor:pointer}
@@ -86,7 +94,8 @@ button.card .cbody{width:100%}
 .dl-who{text-align:center;font-size:1rem}
 
 /* the last row of the items' window stays at the bottom: the cards must not be seen under it */
-.nv-foot{box-shadow:0 24px 0 var(--surface)}
+.nv-foot{order:2;box-shadow:0 24px 0 var(--surface)}
+.nv-sheet [data-error]{order:1;position:sticky;bottom:72px;z-index:2}   /* what is wrong is read just over it, wherever he moved to */
 
 /* a permission's name has the room for its longest word on a small phone */
 @media (max-width:380px){.sheet.dform .pm .pm-ck{padding-inline:20px}}
@@ -120,29 +129,32 @@ button.card .cbody{width:100%}
 
 /* Sums side by side: each box keeps the share of the row that is drawn for it. ! A number never breaks (above): one that is wider than that share
    gets the room that it needs, and the box after it goes down a line. */
-.pr-sums,.ac-sboxes,.rc-ptiles,.hhalves{--in-row:2;--between:8px;display:flex;flex-wrap:wrap}
-:root :is(.pr-sums,.ac-sboxes,.rc-ptiles,.hhalves)>*{flex:0 0 calc((100% - var(--between) * (var(--in-row) - 1)) / var(--in-row));min-width:min-content}
-.pr-sums,.rc-ptiles{--in-row:3}
-.hhalves{--between:0px}
-@media (min-width:760px){.rc-ptiles{--in-row:5}}
+.pr-sums,.ac-sboxes,.ac-cgrid,.ac-igrid,.rc-boxes,.rc-tiles,.rc-ptiles,.hhalves{--in-row:2;--between:8px;display:flex;flex-wrap:wrap}
+:root :is(.pr-sums,.ac-sboxes,.ac-cgrid,.ac-igrid,.rc-boxes,.rc-tiles,.rc-ptiles,.hhalves)>*{flex:0 0 calc((100% - var(--between) * (var(--in-row) - 1)) / var(--in-row));min-width:min-content}
+.pr-sums,.rc-ptiles,.ac-igrid{--in-row:3}
+.ac-cgrid,.rc-boxes,.rc-tiles{--between:10px}
+:root :is(.pr-sums,.ac-sboxes,.rc-boxes,.hhalves)>*{flex-grow:1}   /* the boxes of a shorter last row share it: five are three and two halves, */
+.pr-sums:has(>:nth-child(4):last-child){--in-row:2}   /* and four are two and two */
+:root .rc-boxes>.wide{flex-basis:100%}
+.hhalves{--between:0px;overflow:hidden}
+.hhalf+.hhalf{margin-inline-start:-1px}   /* the line between two halves: beyond the edge, and not seen, when the second one went down */
+@media (min-width:700px){.ac-cgrid{--in-row:3}.ac-igrid{--in-row:5}}
+@media (min-width:760px){.rc-ptiles{--in-row:5}.rc-tiles{--in-row:4}}
+@media (min-width:1100px){.ac-cgrid{--in-row:4}.ac-igrid{--in-row:7}}
 
 /* the photos of a return, and what is chosen in a list */
 .rt-pview{padding:0;border:0;background:none;cursor:zoom-in}
 .rt-pview img{display:block;width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .rt-pickb.on{border-color:var(--accent);background:var(--accent-soft)}
-.rt-manual .rt-lines,.rt-free .rt-lines{margin-top:12px}
 /* what is left on the invoice, above the two boxes: they stay in their place when it appears */
 .rt-lrow [data-left]{flex-basis:100%}
 .rt-lrow [data-left]:empty{display:none}
-
-/* the headings of a return's table stay on one line */
-.rt-tbl th{white-space:nowrap}
 
 /* a table inside a question */
 .confirm .ctext .qtbl-wrap{margin-top:8px}
 
 /* the results of a statement, under its box */
-.sl-results{display:flex;flex-direction:column;gap:16px;min-width:0}
+[data-results]{display:flex;flex-direction:column;gap:16px;min-width:0}   /* what a search found: its count and its cards */
 
 /* thin words that are pressed: a finger may miss them by a little */
 .crumbs button,.linkb,.wr-name{position:relative}
@@ -155,8 +167,12 @@ button.card .cbody{width:100%}
 @media (max-width:700px){
   #view .stk-tools .search input,.cpick input:not([type=color]),.it-ic input,.it-ic input:placeholder-shown{font-size:16px}
   #view .stk-tools .search input::placeholder,.cpick input:not([type=color])::placeholder{font-size:13px}
-  .it-ic input::placeholder{font-size:.74rem}
 }
+
+/* the three boxes of an item's colour stand beside each other at every width: their hints («4.5 من الصنف») have little room */
+#modal-root .it-ic input{padding-inline:6px}
+#modal-root .it-ic input::placeholder{font-size:.74rem}
+@media (max-width:380px){#modal-root .it-ic input::placeholder{font-size:.68rem}}
 
 /* a photo that could not be read leaves its place, with its words */
 .qthumb.lg{min-height:120px}
@@ -171,9 +187,9 @@ button.card .cbody{width:100%}
 .photo-lost.wide>b,.photo-lost.wide>small{display:block}
 .qview-img .photo-lost{color:#fff}
 
-/* a statement fits a phone: «لنا عنده 1,000» and «سند صرف PV-0001» may take two lines */
-.rc-ledt td:last-child,.rc-ledt .rc-pvb{white-space:normal}
-.rc-ledt .rc-pvb{flex-wrap:wrap;gap:0 6px;padding-inline:8px}
+/* a statement fits a phone: whose side a balance is on stands small over it, and «سند صرف PV-0001» may take two lines */
+@media (max-width:699px){.rc-bal small{display:block}}
+.rc-ledt .rc-pvb{white-space:normal;flex-wrap:wrap;gap:0 6px;padding-inline:8px}
 .rc-ledt .rc-pvb bdi{white-space:nowrap}
 @media (max-width:420px){.rc-ledt td:nth-child(2){min-width:0}}
 
@@ -186,7 +202,6 @@ button.card .cbody{width:100%}
 .ac-chqp .qthumb{width:56px;height:40px;border-radius:6px}
 
 /* The statements: a title of a column is never cut in the middle */
-.qtbl-wrap:has(>.iv-tbl){border:0;border-radius:0}
 .iv-tbl th{white-space:nowrap;padding-inline:5px}
 .iv-tbl td small{display:block}
 .iv-ph{flex-wrap:wrap}
@@ -216,16 +231,18 @@ input[type="date"]{position:relative}
 .vc-heard{flex:none;max-height:124px;overflow-y:auto}
 .vc-miss ul{margin:0;padding-inline-start:20px}
 .vc-acts{display:flex;gap:8px}
-/* words that fit several items: he presses the one that he meant */
-.vc-row.asked{border-color:var(--warn);background:var(--warn-soft)}
+/* words that fit several items, or two prices for one item: he presses the one that he meant */
+.vc-row:is(.asked,:has([data-act="choosePrice"])){border-color:var(--warn);background:var(--warn-soft)}
 .vc-choices{display:flex;flex-wrap:wrap;gap:8px}
 .vc-choices .btn{white-space:normal}
+/* how the line of the paper will stand: it takes no room as long as there is nothing to say */
+.vc-next{display:contents}
+/* in a long list what is wrong is read at the bottom, while the row that it is about stands before him: no other row must be seen under it */
+.vc-sheet [data-error]{position:sticky;bottom:0;z-index:2;box-shadow:0 24px 0 var(--surface)}
 
 /* production: «مجموع الوزن (كغ)» stays inside its box on a narrow phone */
 .pr-cell small{font-size:min(12px,2.7vw);white-space:nowrap}
-
-/* the plus and its words on one line */
-.ir-addset .muted{display:inline-flex;align-items:center;gap:8px}
+@media (max-width:380px){.pr-eq{gap:4px}}
 
 /* the locked screen covers everything: nothing of the page shows around its card */
 .locked-screen{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;overflow:auto;background:var(--bg);color:var(--fg);

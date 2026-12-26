@@ -14,17 +14,20 @@ function insideOf(card) {
   return around.reduce((left, px) => left - px, card.getBoundingClientRect().height);
 }
 
+let insides = new Map();   // the name of a card → how high its inside was when the page was drawn anew for the last time
+
+// These cards count as high as they were. Also for those that come a moment after the drawing (ui/long-cards.js).
+export function giveHeights(cards) {
+  for (const card of cards.filter((one) => insides.has(nameOf(one)))) {
+    card.style.setProperty('--inside', `${insides.get(nameOf(card))}px`);
+  }
+}
+
 // → { giveBack }: called when the page was drawn anew
 export function rememberHeights(view) {
   const isAtTop = window.scrollY === 0;   // then nothing is over him
-  const insides = new Map(isAtTop ? [] : cardsOf(view).map((card) => [nameOf(card), insideOf(card)]));
-
-  function giveBack() {
-    for (const card of cardsOf(view).filter((one) => insides.has(nameOf(one)))) {
-      card.style.setProperty('--inside', `${insides.get(nameOf(card))}px`);
-    }
-  }
-  return { giveBack };
+  insides = new Map(isAtTop ? [] : cardsOf(view).map((card) => [nameOf(card), insideOf(card)]));
+  return { giveBack: () => giveHeights(cardsOf(view)) };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

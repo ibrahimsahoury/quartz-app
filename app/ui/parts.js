@@ -11,7 +11,7 @@
 import { countText } from './counts.js';
 import { html, wholeNumbers } from './html.js';
 import { smallIcon } from './icons.js';
-import { BALANCE_DIGITS, clockText } from './text.js';
+import { BALANCE_DIGITS, clockText, dayText } from './text.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. PICTURES
@@ -55,15 +55,17 @@ export const buttonText = (words) => (words.endsWith(TICK) ? html`${smallIcon('c
 // A page (see places.js) and those above it, the highest first
 const pathTo = (page) => (page === undefined ? [] : [...pathTo(page.parent), page]);
 const opening = ({ go, act }) => (act === undefined ? html`data-go="${go}"` : html`data-act="${act}"`);
+// One place of the path. The arrow goes with the word after it: when the path takes a second line, that line begins with «‹», as drawn
+const pathStep = (words, isFirst) => (isFirst ? words : html`<span class="step"><span class="sep" aria-hidden="true">‹</span>${words}</span>`);
 
 // parent: the page above, or null for a main page. here: its name in the path, when it is not the title. under: a line under the title.
 export function pageHead({ title, parent = null, here = title, buttons = null, under = null }) {
   const path = parent && html`
     <div class="crumbbar">
       <button type="button" class="btn back" ${opening(parent)}>${smallIcon('back')}رجوع</button>
-      <nav class="crumbs" aria-label="المسار">${pathTo(parent).map((page) => html`
-        <button type="button" ${opening(page)}>${wholeNumbers(page.title)}</button><span class="sep" aria-hidden="true">‹</span>`)}
-        <span class="cur">${wholeNumbers(here)}</span></nav>
+      <nav class="crumbs" aria-label="المسار">
+        ${pathTo(parent).map((page, index) => pathStep(html`<button type="button" ${opening(page)}>${wholeNumbers(page.title)}</button>`, index === 0))}
+        ${pathStep(html`<span class="cur">${wholeNumbers(here)}</span>`, false)}</nav>
     </div>`;
   return html`${path}
     <div class="head"><div class="ht"><h1>${wholeNumbers(title)}</h1>${under && html`<p class="sub">${wholeNumbers(under)}</p>`}</div>${buttons && html`<div class="hacts">${buttons}</div>`}</div>`;
@@ -96,6 +98,10 @@ export function card({ id, name, visual, lines, buttons, classes = '', place = n
         data-id="${id}">${button.label}</button>`)}
     </div>`}</div>`;
 }
+
+// Facts beside each other, with a dot between two of them. facts: [a text, html`…`, or nothing for one that is left out]
+// ! The dot is drawn in the space between them: where the line breaks the space goes, so no line begins or ends with a dot
+export const factLine = (facts) => facts.filter(Boolean).map((fact, index) => html`${index > 0 && html`<i class="dot"> </i>`}<span class="fact">${fact}</span>`);
 
 // Over the cards of records that can be stopped, e.g. «7 موظفين · موقوف واحد»
 export function countLine(records, noun, stoppedNoun = 'stopped') {
@@ -132,9 +138,13 @@ export function segments(list, chosen, act) {
       aria-pressed="${String(value === chosen)}">${label}</button>`)}</div>`;
 }
 
+// A longer hint has no room in a search box on most phones in the letters of what is typed: there it is written smaller (css/look-details.css)
+const MOST_HINT_LETTERS = 34;
+export const hintLook = (placeholder) => (placeholder.length > MOST_HINT_LETTERS ? 'long-hint' : '');
+
 // Its × is worked by ui/boxes.js.
 export function searchBox(typed, placeholder) {
-  return html`<div class="search">${smallIcon('search', 21, 'sic')}
+  return html`<div class="search ${hintLook(placeholder)}">${smallIcon('search', 21, 'sic')}
     <input type="search" data-input="search" value="${typed}" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off">
     <button type="button" class="sclear" data-clear-search aria-label="مسح البحث" ${typed === '' && 'hidden'}>×</button></div>`;
 }
@@ -152,6 +162,11 @@ export function table({ label, titles, rows, foot = null, classes = '' }) {
     <tbody>${rows.map((row) => (Array.isArray(row) ? tableRow(row) : row))}</tbody>${foot && html`<tfoot>${tableRow(foot)}</tfoot>`}</table></div>`;
 }
 
+// The hour of a moment. ! It stands in a box that reads from the right: among numbers, which read from the left, «ص» or «م» would jump before it
+export const clock = (moment) => html`<bdi dir="rtl" class="whole">${clockText(moment)}</bdi>`;
+// e.g. «2026-12-22 09:15 ص», read from the right. In a narrow box the hour goes under the day, and each of them stays whole
+export const dayAndClock = (moment) => html`<bdi dir="ltr">${dayText(new Date(moment))}</bdi> ${clock(moment)}`;
+
 // While something is being read, and when it could not be read: the button reads the page again.
 export const loadingBox = html`<div class="empty" role="status"><p>جارٍ التحميل…</p></div>`;
 export const failureBox = (message) => html`<div class="empty"><p>${wholeNumbers(message)}</p>
@@ -159,7 +174,7 @@ export const failureBox = (message) => html`<div class="empty"><p>${wholeNumbers
 
 // Over a page that could not be compared with the server. e.g. «لا يوجد اتصال بالإنترنت. … ما تراه وصل إلى هاتفك الساعة 3:20 م.»
 export const oldPageLine = ({ error, readAt }) => html`<p class="old-page" role="status">${error.message}
-  ما تراه وصل إلى هاتفك الساعة <bdi dir="rtl">${clockText(readAt)}</bdi>.</p>`;
+  ما تراه وصل إلى هاتفك الساعة ${clock(readAt)}.</p>`;
 
 export function emptyBox(text) {
   return html`<div class="empty">${picture('empty.webp')}<p>${wholeNumbers(text)}</p></div>`;
@@ -185,6 +200,11 @@ const TEXT_KINDS = {
   code:   html`type="text" dir="ltr" autocapitalize="characters" autocorrect="off" spellcheck="false"`,   // the number of an item: letters and digits
   email:  html`type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false"`,
 };
+
+// A box that opens a window to choose in. chosen: the words of what was chosen, or null; none: the words until then
+export const pickerField = ({ label, act, chosen, none = '' }) => html`<div class="sl-field"><span class="sl-lbl">${label}</span>
+  <button type="button" class="sl-picker ${chosen === null && 'unset'}" data-act="${act}" aria-haspopup="dialog"><span>${chosen ?? none}</span>
+    <span aria-hidden="true">${smallIcon('chevron-down')}</span></button></div>`;
 
 // The boxes for a quantity and for an amount that a screen draws itself, without their name, value and label
 export const PIECES_BOX = html`type="text" inputmode="numeric" dir="ltr" data-takes="pieces" autocomplete="off"`;

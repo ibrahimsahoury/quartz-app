@@ -3,8 +3,8 @@
 //
 //  Owner's rules kept here: a window closes only by its buttons (a tap outside shakes it), closing a changed form asks
 //  first, every delete asks twice, and the notice stays until he presses «حسناً».
-//  ! The second tap of a double tap answers nothing: what a tap made live takes no tap for a moment, and nor does a window or a notice
-//    that comes up, before he could see it (ui/double-tap.js).
+//  ! The second tap of a double tap answers nothing: the spot of a tap that closed something takes no tap for a moment, and nor does a window or
+//    a notice that comes up, anywhere, before he could see it (ui/double-tap.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. A WINDOW
@@ -83,6 +83,7 @@ function openLayer(content, look = '') {
     holdWhatIsUnder(root);
     if (isOnTop && document.contains(focusedBefore)) {
       focusedBefore.focus({ preventScroll: true });
+      restAfterTap();   // once more: the keyboard of a phone may have come back with the cursor, and it moves what he sees
     }
   }
   return { layer, close };
@@ -119,8 +120,8 @@ export function shakeTopWindow() {
   }
 }
 
-// Called when another page opens (ui/pages.js). ! The new page rests with it, as under any window that closed: the second tap of a
-// double tap on a tile presses nothing in the page that the first one opened.
+// Called when another page opens (ui/pages.js). ! The spot of his tap rests with it, as under any window that closed: the second tap of a
+// double tap on a tile presses nothing in the page that the first one opened. The rest of that page takes his next tap at once.
 export function closeAllWindows() {
   const root = document.getElementById('modal-root');
   root.replaceChildren();

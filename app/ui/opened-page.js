@@ -8,7 +8,7 @@ import { todayText } from './text.js';
 async function readPlainly(load) {
   const take = await load();
   const readAt = Date.now();
-  return { take, isOther: async () => false, readAt: () => readAt };
+  return { take, isOther: async () => false, readAt: () => readAt, isJustRead: () => true };
 }
 export const READS_BY_ITSELF = { read: readPlainly, readTrue: readPlainly };
 

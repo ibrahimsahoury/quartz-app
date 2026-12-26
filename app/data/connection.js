@@ -7,14 +7,17 @@
 //    connection.hasOwner() · isProgramStopped(): did the owner stop it for everybody? · sendEmailCode(…) · saveEmail(…) · recover(…): his email
 //    connection.offerLook(): a name and a picture for the app on a new phone (look.js)
 //    connection.isSignedIn() · readAccount(): who is signed in · readAccountNow(): the same, with the server's moment (memory.js)
-//    connection.readRows(source, options) · readRowsOf(source, column, ids, options)
+//    connection.readRows(source, options) · readRowsOf(source, column, ids, options) · countRows(source, { filter }): how many they are
 //    connection.readYear() · inYear(id): the same connection for a page, in a closed year that he looks at; null is the open one
 //    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
+//    connection.gathered.readRows(…), readRowsOf(…), countRows(…), readYear(), runAction(…): the same questions, gathered with what else is asked in this
+//      turn into one request, each → { told: its answer, moment: at which it was true, or null } (together.js) · tellsMoments(): is it so by now?
 //    connection.readProgramFile(path): a file of the program itself, for the login page
 //    connection.askAssistant({ task, photo, or sound and its sound_type, choices }): what is read in a photo, or heard in a recording
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
-//    connection.runAction(name, values) · uploadPhoto(folder, blob) · photoAddresses(paths)
+//    connection.runAction(name, values)
+//    connection.uploadPhoto(folder, blob) · photoAddresses(paths) · for a copy of all photos: listPhotos(folder) · readPhoto(address) · putPhoto(path, blob)
 //    connection.whatBecameOf(name, requestId): of one sending that got no answer → { was, name } (unanswered.js, askAbout)
 //  Every failure is an ActionError whose message can be shown to the employee as it is (errors.js).
 //  ! What was asked for a session that is gone meanwhile ends without a word, but what a save answered (own-session.js). A page's
@@ -23,19 +26,19 @@
 //  CONTENTS
 //    1. THIS PHONE
 //    2. SIGNING IN
-//    3. READING
-//    4. SAVING
-//    5. PHOTOS, FILES OF THE PROGRAM
-//    6. PUTTING IT TOGETHER
+//    3. SAVING
+//    4. PUTTING IT TOGETHER
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
 import {
-  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, functionError, GONE_TEXT, isObject, noAnswer, photoError, readableError, readAnswer,
-  readSomething, REASONS, stillChanging,
+  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, functionError, GONE_TEXT, isObject, noAnswer, readAnswer, readSomething, REASONS,
 } from './errors.js';
-import { hashOfBytes } from './hash.js';
 import { createOwnSession } from './own-session.js';
+import { actionQuestion, countQuestion, rowsQuestion } from './questions.js';
+import { askDatabase, countRows, NO_SUCH_FUNCTION, readMoment, readRows, readRowsOf, readTogether } from './reading.js';
 import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
+import { listPhotos, photoAddresses, putPhoto, readPhoto, readProgramFile, uploadPhoto } from './stored-files.js';
+import { createTogether } from './together.js';
 import { createUnanswered } from './unanswered.js';
 
 // the screens know only this file
@@ -126,9 +129,6 @@ async function checkMyPin(supabase, storage, pin) {
   }
 }
 
-// The gate of the database (PostgREST) says so when it knows no function of that name
-const NO_SUCH_FUNCTION = 'PGRST202';
-
 // Who is signed in, with his permissions, and the server's moment in the same answer (supabase/migrations/…2700_account_now.sql).
 // → { account, moment }. account: null when the owner stopped him, or his session was closed. moment: as readMoment() tells it,
 // or null when it did not come.
@@ -171,76 +171,7 @@ async function logOut(supabase, session, storage, its) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  3. READING
-// ──────────────────────────────────────────────────────────────────────
-// Supabase gives at most this many rows in one answer.
-const PAGE_ROWS = 1000;
-const MOST_TRIES = 5;
-
-// One answer of Supabase: the rows from this place on.
-async function readPage(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query }, from) {
-  let query = filter(supabase.from(source).select(columns));
-  for (const column of orderBy) {
-    query = query.order(column);
-  }
-  return readSomething(await query.range(from, from + PAGE_ROWS - 1));
-}
-
-// As many requests as a list of so many rows needs, some at the same time
-const PAGES_AT_ONCE = 3;
-
-async function readPages(supabase, source, options) {
-  const rows = [];
-  while (true) {
-    const places = Array.from({ length: PAGES_AT_ONCE }, (_, index) => rows.length + index * PAGE_ROWS);
-    const pages = await Promise.all(places.map((from) => readPage(supabase, source, options, from)));
-    rows.push(...pages.flat());
-    if (pages.at(-1).length < PAGE_ROWS) {
-      return rows;
-    }
-  }
-}
-
-// The same text twice: nobody saved anything between the two (supabase/migrations/…5900_one_moment.sql).
-const readMoment = (supabase) => askDatabase(supabase, 'moment_now', {});
-
-// Every row of a table or a view, each once. `orderBy` must end with a column that never repeats.
-// e.g. readRows('customers', { columns: 'id, name', orderBy: ['sort_order', 'id'] })
-// ! A list that is longer than one answer is read until nobody saved anything around its answers: only then they are true together. e.g. 10
-// pieces go from one invoice to another while a year is read: they are never on both, nor on neither. That it came twice alike proves nothing:
-// they may have gone there and back both times.
-async function readRows(supabase, source, options = {}) {
-  const firstRows = await readPage(supabase, source, options, 0);
-  if (firstRows.length < PAGE_ROWS) {
-    return firstRows;
-  }
-  let momentBefore = await readMoment(supabase);
-  for (let tries = 0; tries < MOST_TRIES; tries += 1) {
-    const rows = await readPages(supabase, source, options);
-    const momentAfter = await readMoment(supabase);
-    if (momentAfter === momentBefore) {
-      return rows;
-    }
-    momentBefore = momentAfter;
-  }
-  throw stillChanging();
-}
-
-// The ids travel in the address of the request, and an address has a limit.
-const IDS_IN_ONE_REQUEST = 100;
-
-// The rows whose `column` is one of these ids. e.g. readRowsOf('invoice_lines_view', 'invoice_id', ids, { columns: 'id, qty' })
-async function readRowsOf(supabase, source, column, ids, { filter = (query) => query, ...options } = {}) {
-  const requests = [];
-  for (let start = 0; start < ids.length; start += IDS_IN_ONE_REQUEST) {
-    const someIds = ids.slice(start, start + IDS_IN_ONE_REQUEST);
-    requests.push(readRows(supabase, source, { ...options, filter: (query) => filter(query.in(column, someIds)) }));
-  }
-  return (await Promise.all(requests)).flat();
-}
-
-// ──────────────────────────────────────────────────────────────────────
-//  4. SAVING
+//  3. SAVING
 // ──────────────────────────────────────────────────────────────────────
 // A list that a page changes itself (areas, families, colors, vehicles, supplier_kinds, job_titles), and deleting any definition.
 
@@ -301,17 +232,8 @@ async function changeRow(supabase, doOnce, table, { id, ...values }, moment) {
 const deleteRow = (supabase, doOnce, table, { id, version }, moment) => doOnce(`delete ${table}`, { id, seen_version: version }, (sent) =>
   changeOne(supabase, supabase.from(table).delete().eq('id', id).eq('version', version), table, { id, version }, sent, moment));
 
-// Runs one database function: it saves everything the action touches, or nothing. → its answer
-async function askDatabase(supabase, name, values, headers = {}) {
-  let request = supabase.rpc(name, values);
-  for (const [header, value] of Object.entries(headers)) {
-    request = request.setHeader(header, value);
-  }
-  return readAnswer(await request);
-}
-
-// The same, for the screens. ! What makes something new carries a request_id (crypto.randomUUID()), and a change what he saw (seen_version…). When
-// isOffline comes back it may be saved or not: sending it again, a new thing even from another window, never saves it twice.
+// One function of the database, for the screens. ! What makes something new carries a request_id (crypto.randomUUID()), and a change what he saw
+// (seen_version…). When isOffline comes back it may be saved or not: sending it again, a new thing even from another window, never saves it twice.
 // moment: of the page that a save comes from (momentSaid); what only reads says none.
 async function runAction(supabase, { unanswered, doOnce }, name, values = {}, moment = undefined) {
   const said = momentSaid(moment);
@@ -330,70 +252,19 @@ async function runAction(supabase, { unanswered, doOnce }, name, values = {}, mo
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  5. PHOTOS, FILES OF THE PROGRAM
-// ──────────────────────────────────────────────────────────────────────
-const PHOTO_ENDINGS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-
-// What the library made of Storage's answer. ! When an answer breaks off in the middle, goes silent (patient-fetch.js) or is none of Storage's
-// (null, a number), it throws the browser's own error instead of handing it on. Such an error has no status.
-const fromStorage = (asked) => asked.catch((error) => ({ data: null, error }));
-
-// Saves a photo under a name made from its content, so sending the same one again changes nothing.
-// → its path, e.g. 'returns/3f2a….jpg'
-async function uploadPhoto(supabase, folder, blob) {
-  const ending = PHOTO_ENDINGS[blob.type];
-  if (ending === undefined) {
-    throw new ActionError('نوع الصورة غير مدعوم.', false, '', true);   // as final as a refusal: the next time it is the same photo
-  }
-  const path = `${folder}/${await hashOfBytes(await blob.arrayBuffer())}.${ending}`;
-
-  const { data, error } = await fromStorage(supabase.storage.from('photos').upload(path, blob, { contentType: blob.type }));
-  const isAlreadyThere = error !== null && String(error.statusCode) === '409';
-  if (isAlreadyThere) {
-    return path;
-  }
-  if (error) {
-    throw photoError(error);
-  }
-  if (typeof data.fullPath !== 'string') {   // Storage says where it lies; another word under a yes is not its own
-    throw noAnswer(data);
-  }
-  return path;
-}
-
-const PHOTO_ADDRESS_SECONDS = 60 * 60;
-
-// The photos are private: each gets an address that works for an hour. → Map of path → address
-async function photoAddresses(supabase, paths) {
-  if (paths.length === 0) {
-    return new Map();
-  }
-  const { data, error } = await fromStorage(supabase.storage.from('photos').createSignedUrls(paths, PHOTO_ADDRESS_SECONDS));
-  if (error) {
-    throw readableError(error, error.status ?? 0);
-  }
-  if (!data.every(({ path }) => typeof path === 'string')) {
-    throw noAnswer(data);
-  }
-  return new Map(data.filter((photo) => photo.signedUrl).map((photo) => [photo.path, photo.signedUrl]));
-}
-
-// Only a signed-in employee gets it. Asked for anew each time: the browser must not answer with an old one.
-async function readProgramFile(supabase, path) {
-  const { data, error } = await fromStorage(supabase.storage.from('program').download(path, {}, { cache: 'no-store' }));
-  if (error) {
-    throw readableError(error, error.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
-  }
-  return data;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-//  6. PUTTING IT TOGETHER
+//  4. PUTTING IT TOGETHER
 // ──────────────────────────────────────────────────────────────────────
 // All of a year but the ton price it opened with: raw_pool() gives that to whoever may see prices.
 export const YEAR_COLUMNS = 'id, name, started_on, closed_at, raw_opening_kg';
 // He looks at a closed year, and restored a backup without it on another phone.
 const YEAR_GONE_TEXT = 'هذه السنة لم تعد موجودة. ارجع إلى السنة الحالية.';
+
+function theYear([year]) {
+  if (year === undefined) {
+    throw new ActionError(YEAR_GONE_TEXT);
+  }
+  return year;
+}
 
 // While the owner looks at a closed year, its id goes with every request in this header: the database answers with that year and
 // refuses to save anything (supabase/migrations/…2800_owner_tools.sql).
@@ -419,24 +290,32 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
 
   const once = { unanswered: createUnanswered(storage, Date.now, session.whose), doOnce: createDoneOnce() };   // the list knows whose each sending is
   const own = createOwnSession(session.isOtherIn);   // a session's questions end with it; not asked of what needs no session, nor of who is signed in
+  const inYearOf = (yearId) => (yearId === null ? supabase : withYear(supabase, yearId));
+  const together = createTogether((yearId, questions) => readTogether(inYearOf(yearId), questions));
   const signIn = (who) => logIn(supabase, session, storage, deviceLabel, who);   // who: as logIn() takes it
 
   // What is asked for whoever is signed in: the rows and the actions of the open year (null) or of the closed one that he looks at, and
   // what belongs to no year. asked: { reading, saving } of own-session.js: the phone's own, or those of a page (ofNow)
   function questionsOf(asked, yearId) {
-    const rows = yearId === null ? supabase : withYear(supabase, yearId);
+    const rows = inYearOf(yearId);
     const isHis = (query) => (yearId === null ? query.is('closed_at', null) : query.eq('id', yearId));
+    const ofYear = ['business_years', { columns: YEAR_COLUMNS, filter: isHis }];
+    // question: in the words of the door for several questions, or null (questions.js)
+    const gather = (question, askAlone) => asked.reading(() => together.ask(yearId, question, askAlone));
     return {
       // the row of business_years that every page works with
-      readYear:   () => asked.reading(async () => {
-        const [year] = await readRows(rows, 'business_years', { columns: YEAR_COLUMNS, filter: isHis });
-        if (year === undefined) {
-          throw new ActionError(YEAR_GONE_TEXT);
-        }
-        return year;
-      }),
+      readYear:   () => asked.reading(() => readRows(rows, ...ofYear).then(theYear)),
       readRows:   (source, options) => asked.reading(() => readRows(rows, source, options)),
       readRowsOf: (source, column, ids, options) => asked.reading(() => readRowsOf(rows, source, column, ids, options)),
+      countRows:  (source, options) => asked.reading(() => countRows(rows, source, options)),
+      gathered: {
+        readYear:   () => gather(rowsQuestion(...ofYear), () => readRows(rows, ...ofYear)).then(({ told, moment }) => ({ told: theYear(told), moment })),
+        readRows:   (source, options) => gather(rowsQuestion(source, options), () => readRows(rows, source, options)),
+        readRowsOf: (source, column, ids, options) =>
+          gather(rowsQuestion(source, options, column, ids), () => readRowsOf(rows, source, column, ids, options)),
+        countRows:  (source, options) => gather(countQuestion(source, options), () => countRows(rows, source, options)),
+        runAction:  (name, values) => gather(actionQuestion(name, values), () => askDatabase(rows, name, values)),
+      },
       readMoment: () => asked.reading(() => readMoment(rows)),
       // moment: what the page of a save says (data/said-moment.js)
       saveRow:    (table, row, moment) => asked.saving(() =>
@@ -451,6 +330,9 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
         () => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id }))),
       uploadPhoto:  (folder, blob) => asked.saving(() => uploadPhoto(supabase, folder, blob)),
       photoAddresses: (paths) => asked.reading(() => photoAddresses(supabase, paths)),
+      listPhotos:   (folder) => asked.reading(() => listPhotos(supabase, folder)),
+      readPhoto:    (address) => asked.reading(() => readPhoto(address)),
+      putPhoto:     (path, blob) => asked.saving(() => putPhoto(supabase, path, blob)),
       askAssistant: (question) => asked.reading(() => askServer(supabase, 'assistant', question).then(({ answer }) => answer)),
       readPushKey:  () => asked.reading(() => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key)),
     };
@@ -485,6 +367,7 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     readAccount:  async () => (await readAccountNow(supabase, session)).account,
     readAccountNow: () => readAccountNow(supabase, session),
     ...questionsOf(own, null),
+    tellsMoments: together.isOpen,
     // ! For a page that is made now (data/memory.js): it belongs to the session of this moment. What it asks in a later one is not sent,
     // nor is who is signed in: the next one's account is no answer about its own employee (data/delivery-outbox.js)
     inYear:       (yearId) => {

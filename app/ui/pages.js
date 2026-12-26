@@ -21,9 +21,8 @@
 //    2. THE PAGES
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from '../data/age.js';
-import { ActionError, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/connection.js';
-import { BEFORE_RESTORE } from '../data/errors.js';
-import { isTooOld } from '../data/memory.js';
+import { isTooOld } from '../data/answers.js';
+import { ActionError, BEFORE_RESTORE, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/errors.js';
 import { followAddress } from './address.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
@@ -41,7 +40,7 @@ import { watchWriting } from './writing.js';
 // ──────────────────────────────────────────────────────────────────────
 //  1. SMALL PARTS
 // ──────────────────────────────────────────────────────────────────────
-const LOOK_AGAIN_MS = 300;     // how often it is looked at whether he still writes, or has a window open
+const LOOK_AGAIN_MS = 50;      // how often it is looked at whether he still writes, or has a window open. ! His tap may wait for that (untilSure)
 // After how long is a page that stands there compared with the server again: while it stays open, and when he comes back to the program
 const COMPARE_OPEN_MS = 5 * 60 * 1000;
 const COMPARE_BACK_MS = 30 * 1000;
@@ -244,11 +243,12 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     showFailure(one.failure, one);
   }
 
-  // Compares what stands on the page with the server; one that could not be read before is read now. allowing: beforeShowing()'s answer, or false
-  async function compare(one, allowing) {
+  // Compares what stands on the page with the server; one that could not be read before is read now. allowing: beforeShowing()'s answer, or false ·
+  // isJustRead: the server told all of it a moment ago, so only `allowing` is waited for
+  async function compare(one, allowing, isJustRead = false) {
     showAsking(true);
     try {
-      const isOther = one.reading === null || (await Promise.all([one.reading.isOther(), allowing])).includes(true);
+      const isOther = one.reading === null || (await Promise.all([!isJustRead && one.reading.isOther(), allowing])).includes(true);
       if (isOther || isOfAnotherDay(one) || one.failure !== null) {
         await inDoubt(one, () => correct(one));
       }
@@ -348,7 +348,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     const allowing = beforeShowing();
     allowing.catch(() => {});   // told where it is waited for
     const reading = await (isForm ? readForWork(one, allowing) : one.connection.read(one.load));
-    await untilTapEnds();
+    await (one.visit === drawnVisit && untilTapEnds());   // ! where another page stood, nothing under his finger is left to keep
     if (opened !== one) {
       return { comparing: undefined };
     }
@@ -360,7 +360,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     if (!isOfAnotherDay(one)) {
       draw();
     }
-    return { comparing: compare(one, allowing) };
+    return { comparing: compare(one, allowing, reading.isJustRead()) };
   }
 
   async function show(address, { isAfterHisSave = false } = {}) {
@@ -374,11 +374,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     onShown(shownName);
     if (isAnotherPage) {
       closeAllWindows();
-      window.scrollTo({ top: 0, behavior: 'instant' });
       found.page.onOpen?.();
-      if (found.page.load !== undefined) {
-        view.innerHTML = loadingBox.text;
-      }
+      view.innerHTML = found.page.load === undefined ? '' : loadingBox.text;   // '': a page that reads nothing is drawn in this very moment
+      window.scrollTo({ top: 0, behavior: 'instant' });   // ! not before that: the browser would lay out the whole old page once more for it
     }
     const one = openedPageAt(address, found, isThere ? opened : undefined);
     one.isAfterHisSave ||= isAfterHisSave;   // until what was read after it stands there

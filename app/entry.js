@@ -8,6 +8,7 @@
 //    3. START
 // ══════════════════════════════════════════════════════════════════════
 import { ActionError } from './data/connection.js';
+import { handOver } from './data/hand-over.js';
 import { keepLook, keptLook, lookFile, mayShow } from './data/look.js';
 import { phoneMemory } from './data/phone-memory.js';
 import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
@@ -52,10 +53,18 @@ function showProgress(part) {
   progressLine().textContent = `جارٍ تنزيل البرنامج…${percent}`;
 }
 
-// → the newest version, or null when his session is over or the owner stopped him
-async function askForVersion() {
-  const account = await app.connection.readAccount();
-  return account === null ? null : newestVersion(app.connection);
+// → the newest version, or null when his session is over or the owner stopped him. its: the mark of the session that the answer is about
+// ! Both questions go at once: every trip to the server is a tenth of a second that he waits, at each opening.
+async function askForVersion(its) {
+  const askedAt = Date.now();
+  const askingVersion = newestVersion(app.connection);
+  askingVersion.catch(() => {});   // told below; nobody hears of it when he may not come in
+  const told = await app.connection.readAccountNow();
+  if (told.account === null) {
+    return null;
+  }
+  handOver(told, askedAt, its);
+  return askingVersion;
 }
 
 const waitedLongEnough = () => new Promise((_resolve, reject) => {
@@ -99,7 +108,7 @@ const openingPage = {
     const its = app.connection.sessionMark();   // the answer who is signed in is about this session of the phone
     let version;
     try {
-      version = await (kept === null ? askForVersion() : Promise.race([askForVersion(), waitedLongEnough()]));
+      version = await (kept === null ? askForVersion(its) : Promise.race([askForVersion(its), waitedLongEnough()]));
       if (version === null) {
         await sendHimOut(its);
         return;

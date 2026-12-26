@@ -53,8 +53,12 @@ export function wholeBalance(text) {
 // The most that a box for pieces takes: 7 digits (owner's decision). ! The database refuses more too: private.refuse_large_quantities().
 export const PIECES_DIGITS = 7;
 export const MAX_PIECES = 10 ** PIECES_DIGITS - 1;
+export const STOCK_DIGITS = 8;   // of an opening stock, which may be below zero
 // The digits of a box where he counts what the program holds: all of them, when that is from before the limit. e.g. 12 → 7, 10000000 → 8
-export const digitsToCount = (held) => Math.max(PIECES_DIGITS, String(Math.abs(held)).length);
+export const digitsToCount = (held, limit = PIECES_DIGITS) => Math.max(limit, String(Math.abs(held)).length);
+// The most pieces that one line of a paper may come to. held: what the paper holds of it as it is saved, 0 for a new line.
+// ! What is from before the limit stays or goes down, and never grows: the database has the same rule, private.refuse_above().
+export const mostPieces = (held) => Math.max(MAX_PIECES, held);
 
 // e.g. 1500.5 → '1,500.5'. JavaScript has a −0 (0 taken away from nothing) and would write it «-0»
 // ! An amount that is not known (null) must never read as 0. One formatter for all: a report writes ten thousand amounts.
@@ -165,8 +169,9 @@ export const yesterdayText = () => daysLater(todayText(), -1);
 
 const twoDigits = (number) => String(number).padStart(2, '0');
 
-// A moment, or a day → «الثلاثاء»
-export const weekdayText = (moment) => new Date(moment).toLocaleDateString('ar', { weekday: 'long', timeZone: TIME_ZONE });
+// A moment, or a day → «الثلاثاء». One formatter for all: each card of a long list writes a day, and toLocaleDateString() makes a new one each time.
+const WEEKDAY = new Intl.DateTimeFormat('ar', { weekday: 'long', timeZone: TIME_ZONE });
+export const weekdayText = (moment) => WEEKDAY.format(new Date(moment));
 // A moment → «09:15 ص» or «09:15 م»: every time in the program reads so (owner's rule).
 export function clockText(moment) {
   const at = atFactory(moment);
@@ -192,20 +197,26 @@ export function nameKey(text) {
     .replace(/[أإآٱ]/g, 'ا').replaceAll('ى', 'ي').replaceAll('ة', 'ه');
 }
 
+let sought = { typed: '', key: '' };   // what was searched for last
+
 // Is the typed text inside any of these? An empty search finds everything.
+// ! A list asks this for each of its thousands of rows, with the same typed text for all of them: its key is made once.
 export function isFound(typed, ...texts) {
-  const key = nameKey(typed);
-  return texts.some((text) => nameKey(text).includes(key));
+  if (typed !== sought.typed) {
+    sought = { typed, key: nameKey(typed) };
+  }
+  return sought.key === '' || texts.some((text) => nameKey(text).includes(sought.key));
 }
 
-export function byName(first, second) {
-  return first.name.localeCompare(second.name, 'ar');
-}
+// Which of two texts comes first: just as localeCompare() with the same language and rule says, but by one comparer that is made once.
+// ! localeCompare() makes a new one for every two texts, Safari as soon as a language is named and Chrome when a rule is given, and sorting
+//   thousands of items or customers compares tens of thousands of pairs.
+export const compareNames = new Intl.Collator('ar').compare;
+// The numbers inside them count as numbers. e.g. PRD-10000 after PRD-9999, which sorting by letters would turn around
+export const compareNumbers = new Intl.Collator('en', { numeric: true }).compare;
 
-// Papers by the number inside their number. e.g. PRD-10000 after PRD-9999, which sorting by letters would turn around
-export function byNumber(first, second) {
-  return first.number.localeCompare(second.number, 'en', { numeric: true });
-}
+export const byName = (first, second) => compareNames(first.name, second.name);
+export const byNumber = (first, second) => compareNumbers(first.number, second.number);   // papers
 
 // Working ones first, stopped ones last; by name in each.
 export function stoppedLast(records) {

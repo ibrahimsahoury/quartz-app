@@ -36,7 +36,7 @@ body.q-out main{padding-bottom:24px}
    3. مربع الرقم السري مع العين · PIN BOX
    ────────────────────────────────────────────────────────────────── */
 /* PIN box: the eye on the right end of the box */
-.pinf{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pinf{display:flex;flex-direction:column;min-width:0}   /* the gap is that of every label: with one of its own the box stood lower than the one beside it */
 .pinw{position:relative;display:block;width:100%;min-width:0}
 .pinw>input[data-pin]{width:100%;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;padding:9px 50px 9px 11px;min-height:44px;font-family:var(--f-mono);letter-spacing:.12em}
 .pineye{position:absolute;top:0;bottom:0;right:0;width:46px;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:8px;color:var(--muted);cursor:pointer;padding:0}
@@ -59,9 +59,7 @@ body.q-out main{padding-bottom:24px}
 .au-notify label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
 .au-pinform{display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;text-align:center}
 .au-pinform h2{margin:0;font-family:var(--f-display);font-size:1.05rem}
-.au-pinform :is(.lbl-t,input){text-align:center}
-.au-pinform .lbl-t{align-self:center}
-.au-pinform .btn.primary{width:100%;min-height:50px;justify-content:center}
+.au-pinform .btn.primary{width:100%;justify-content:center}
 
 /* ──────────────────────────────────────────────────────────────────
    5. قائمة الموظفين · EMPLOYEES
@@ -76,7 +74,7 @@ body.q-out main{padding-bottom:24px}
 .pp-no{font-size:.86rem}
 .pp-no .lbl{color:var(--muted);font-size:.78rem}
 .pp-no.bad,.pp-no.bad b{color:var(--bad)}
-.card.pp-emp.stopped{background:var(--surface-2);border-style:dashed}
+.card.pp-emp.stopped{background:var(--surface-2)}
 .card.pp-emp.stopped .cbody{opacity:.62}
 .pp-ownerline{margin:0}
 
@@ -117,7 +115,7 @@ body.q-out main{padding-bottom:24px}
 .pm .pm-all:has(input:indeterminate)::before{content:"−"}
 .pm :is(.pm-ck,.pm-all)::before{position:absolute;inset-inline-start:8px;top:50%;transform:translateY(-50%);color:var(--accent-ink);font-weight:700}
 .pm-danger{font-size:.7rem;padding:1px 7px}
-.pm-extra{display:flex;flex-direction:column;gap:8px;border-top:1px dashed var(--line);padding-top:8px}
+.pm-extra{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
 .pm-xh{font-size:.84rem;color:var(--muted);text-align:center}
 
 /* ──────────────────────────────────────────────────────────────────
@@ -134,14 +132,15 @@ body.q-out main{padding-bottom:24px}
 /* (owner decisions «customers»): area row with «+ إضافة», opening balance, the balance line on the card */
 .pp-area-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
 .pp-area-row > label{flex:1 1 auto;min-width:0}
-.pp-area-row > .btn{flex:0 0 auto;margin-bottom:2px}
-.pp-open{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0;min-width:0}
+.pp-area-row > .btn{flex:0 0 auto;margin-bottom:6px}   /* 36px beside a list of 48: on its middle line */
+.pp-open{display:flex;flex-direction:column;gap:12px;margin:0;min-width:0}
 .pp-open legend{padding:0 6px;font-weight:700}
 .pp-open-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .pp-open-row > label{flex:1 1 140px;min-width:0}
-.pp-open .pp-side{display:flex;gap:6px;flex-wrap:wrap}
-.pp-open .pp-side label{display:inline-flex;flex-direction:row;white-space:nowrap;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;background:var(--surface)}
-.pp-open .pp-side label:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+/* on which side it is: two chips, as every other choice */
+.pp-open .pp-side{display:flex;gap:9px;flex-wrap:wrap}
+.pp-open .pp-side label{display:inline-flex;flex-direction:row;white-space:nowrap;align-items:center;gap:6px;min-height:39px;padding:8px 13px;border:1px solid var(--edge-line);border-radius:22px;cursor:pointer;background:var(--surface)}
+.pp-open .pp-side label:has(input:checked){border-color:var(--accent-ink);background:var(--warm);color:var(--accent-ink)}
 .pp-open.locked input{opacity:.6}
 .pp-open.locked .hint{color:var(--accent-ink)}
 .pp-bal .lbl{color:var(--muted);font-size:.9em}
@@ -162,7 +161,7 @@ body.q-out main{padding-bottom:24px}
    ────────────────────────────────────────────────────────────────── */
 /* (owner decisions «colours»): the fixed «بدون لون» card, «بلا رقم جديد» in red */
 #colFixed{margin-bottom:12px}
-.card.colr.fixed{background:var(--surface-2);border-style:dashed}
+.card.colr.fixed{background:var(--surface-2)}
 .col-lock{display:inline-flex;align-items:center;gap:4px;color:var(--accent-ink);font-size:.9em}
 .cnv.cmiss{color:var(--bad);font-size:.85em}
 
@@ -172,11 +171,8 @@ body.q-out main{padding-bottom:24px}
 /* Login by «اسم المستخدم»
    (owner decision): the «الحساب» pair in the employee form (username + PIN), the username on the
    employee card (owner only, small) and in «حسابي» (read-only). */
-.pp-acc{border:1px solid var(--line);border-radius:12px;padding:10px 12px 12px;margin:0;min-width:0;
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px 14px}
+.pp-acc{margin:0;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
 .pp-acc legend{padding:0 6px;font-weight:700;font-family:var(--f-display)}
-.pp-acc>label{display:flex;flex-direction:column;gap:6px;min-width:0}
-.pp-acc input{width:100%;min-width:0}
 .pp-user{font-size:.78rem;color:var(--muted);overflow-wrap:anywhere}
 .pp-user .lbl{font-size:.74rem}
 .pp-user bdi{color:var(--fg)}
