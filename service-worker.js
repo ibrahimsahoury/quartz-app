@@ -308,8 +308,10 @@ async function openProgram(address) {
 // ──────────────────────────────────────────────────────────────────────
 //  6. EVENTS
 // ──────────────────────────────────────────────────────────────────────
+// ! A new service worker gets to work once no window of the one before it is open, as browsers do by themselves. Until 2026-12-26 it took over at
+// once (skipWaiting), also while the program was opening: the files on their way in that instant reached neither of the two and were asked of the
+// host, which has none of the program, and an empty window stayed.
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
   // ! it waits for no turn: a phone on which no service worker was installed can't open the program (app/entry.js)
   event.waitUntil(orStay(keepFirst));
 });
