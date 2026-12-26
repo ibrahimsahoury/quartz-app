@@ -7,7 +7,7 @@
 //    2. ALL THE PHOTOS, FOR A COPY
 //    3. FILES OF THE PROGRAM
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError, noAnswer, photoError, readableError } from './errors.js';
+import { ActionError, isObject, noAnswer, photoError, readableError } from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { patientFetch } from './patient-fetch.js';
 
@@ -89,21 +89,27 @@ export async function listPhotos(supabase, folder) {
   }
 }
 
-const SERVER_TROUBLE = 500;   // from this status on it is no answer about the photo
-const TOO_MANY       = 429;   // the server asks to wait
+const NOT_THERE = '404';
+
+// Does Storage itself say that it has no such file? It answers 400 then, and its reason is the number in the body (as in errors.js). ! Nothing else
+// says so: a request that took too long, an address that is too old and a page of the network are no answer about the photo.
+async function isNotThere(answer) {
+  const told = await answer.json().catch(() => null);
+  return isObject(told) && String(told.statusCode) === NOT_THERE;
+}
 
 // The bytes of one photo. address: of photoAddresses(), so the browser needs one request for it and not two. Not kept by the browser: a
 // thousand of them would push everything else out of its place. → a Uint8Array, or null: the store has no such photo
 export async function readPhoto(address) {
   const answer = await patientFetch(address, { cache: 'no-store' }).catch((error) => { throw readableError(error, 0); });
-  if (answer.status >= SERVER_TROUBLE || answer.status === TOO_MANY) {
-    throw noAnswer(answer.status);
+  if (answer.ok) {
+    const bytes = await answer.arrayBuffer().catch((error) => { throw readableError(error, 0); });   // it was cut on its way
+    return new Uint8Array(bytes);
   }
-  if (!answer.ok) {
+  if (await isNotThere(answer)) {
     return null;
   }
-  const bytes = await answer.arrayBuffer().catch((error) => { throw readableError(error, 0); });   // it was cut on its way
-  return new Uint8Array(bytes);
+  throw noAnswer(answer.status);
 }
 
 // ──────────────────────────────────────────────────────────────────────

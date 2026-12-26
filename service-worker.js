@@ -113,6 +113,33 @@ async function publishedList() {
   return list;
 }
 
+// The code and the colours that a page asks for itself, and what a code file imports: found as tools/build.js finds them for the list. ! Nothing
+// more, or a right list would be refused: the page of a look names its manifest and its pictures too, and no list has them.
+const NAMED_IN_PAGE = /(?:href|src)="([^"#:]+\.(?:css|js))"/g;
+const NAMED_IN_CODE = /^(?:import|export)\b[^;]*? from '(\.[^']+)';/gm;
+
+const isPage = (address) => address.endsWith('/');
+
+// → the addresses that a page or a code file names
+async function namedIn(copies, address, hash) {
+  const file = await copies.match(underHash(address, hash));
+  const names = (await file.text()).matchAll(isPage(address) ? NAMED_IN_PAGE : NAMED_IN_CODE);
+  return Array.from(names, ([, name]) => new URL(name, address).href);
+}
+
+// Does a new list name all that has to be there: the pages that open from this phone, and each file that its pages and their code ask for?
+// ! One that lacks a file is good JSON too, and in the place of the list before it nothing would open any more without internet.
+// files: [address, hash] of what the new list brought here. pagesHere: the addresses of the pages that open from this phone now
+async function checkList(copies, files, pagesHere) {
+  const inList = new Set(files.map(([address]) => address));
+  const asking = files.filter(([address]) => isPage(address) || address.endsWith('.js'));
+  const named = await Promise.all(asking.map(([address, hash]) => namedIn(copies, address, hash)));
+  const lacking = [...pagesHere, ...named.flat()].filter((address) => !inList.has(address));
+  if (lacking.length > 0) {
+    throw new Error(`The list of the login page does not name ${lacking}`);
+  }
+}
+
 // ! A phone that is full can't take a new login page. From then on it comes from the internet first, as long as there is no room for it: nobody
 // stays with an old one. The note tells it by going away, for that needs no room.
 async function write(copies, address, answer) {
@@ -137,21 +164,29 @@ async function keepPublished(page) {
   const published = await publishedList();
   const copies = await caches.open(LOGIN_COPY);
   const before = (await copies.keys()).map(({ url }) => url);
+  const listBefore = await keptList(copies);
 
   // 1. Every file, and of the pages (their addresses end with /) this one and those that the phone has already
   const pages = [page, ...before].map(plainAddress);
   const all = Object.entries(published).map(([path, hash]) => [new URL(path, HOME).href, hash]);
-  const wanted = all.filter(([address]) => !address.endsWith('/') || pages.includes(address));
+  const wanted = all.filter(([address]) => !isPage(address) || pages.includes(address));
 
-  // 2. What is not there yet. ! The list comes last: one file that does not come, or finds no room, and the login page before it stays
+  // 2. What is not there yet. ! The list comes last: one file that does not come, finds no room, or is not named in a new list, and the login page
+  //    before it stays
   const missing = wanted.filter(([address, hash]) => !before.includes(underHash(address, hash)));
   await Promise.all(missing.map(async ([address, hash]) =>
     write(copies, underHash(address, hash), asKept(await publishedFile(copies, address, hash)))));
-  await writeText(copies, LOGIN_LIST, JSON.stringify(Object.fromEntries(all)));
+  const newList = JSON.stringify(Object.fromEntries(all));
+  if (newList !== JSON.stringify(listBefore)) {
+    const pagesHere = Object.keys(listBefore).filter((address) => isPage(address) && before.includes(underHash(address, listBefore[address])));
+    await checkList(copies, wanted, pagesHere);
+  }
+  await writeText(copies, LOGIN_LIST, newList);
   await writeText(copies, AT_ONCE_NOTE, '');
 
-  // 3. The files of the ones before it go, once no window was opened from them. What app/data/look.js keeps here stays: it has no hash, and the
-  //    list does not name it
+  // 3. The files of the ones before it go, once no open window was given its page from them. What app/data/look.js keeps here stays: it has no
+  //    hash, and the list does not name it
+  await forgetClosedWindows();
   const addresses = all.map(([address]) => address);
   const inUse = [...listOfWindow.values()].flatMap((list) => Object.entries(list));
   const rightOnes = [...wanted, ...inUse].map(([address, hash]) => underHash(address, hash));
@@ -207,14 +242,28 @@ async function keptLoginFile(address) {
 // file comes from the internet first.
 const listOfWindow = new Map();
 const FROM_HOST = {};
-const IN_TROUBLE = 500;   // from this status on the host says that it can't answer now, e.g. 503: that is no file
 
-// The host's answer. kept: what the phone has in its place, for when no answer comes, or only word of the host's trouble; undefined: nothing
+// The windows of the login page that asked for no file yet. ! The browser does not name one that is still opening among the open windows
+const openingWindows = new Set();
+
+// A window that is closed holds the files of its login page no longer.
+async function forgetClosedWindows() {
+  const opened = [...listOfWindow.keys()].filter((id) => !openingWindows.has(id));   // ! before the browser is asked: one may open while it answers
+  if (opened.length === 0) {
+    return;   // e.g. while the service worker is installed: nothing that it does then may wait for windows
+  }
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const open = windows.map(({ id }) => id);
+  opened.filter((id) => !open.includes(id)).forEach((id) => listOfWindow.delete(id));
+}
+
+// The file of the host. kept: what the phone has in its place, for when no answer comes, or one that is no file: that there is none (404), or that
+// the host is in trouble (503). undefined: the phone has nothing, and the host's answer goes through as it is
 async function fromHost(request, kept) {
   const asked = fetch(request);
   const answer = await asked.catch(() => undefined);
-  const isAnswer = answer !== undefined && answer.status < IN_TROUBLE;
-  return isAnswer || kept === undefined ? asked : kept;
+  const isFile = answer !== undefined && answer.ok;
+  return isFile || kept === undefined ? asked : kept;
 }
 
 // A window of the login page opens: from the phone at once, when the login page is there whole.
@@ -227,6 +276,7 @@ async function loginPage(request, windowId) {
   if (!windowId) {   // Safari before 16 does not name it: nobody could tell which login page its files belong to
     return fromHost(request, kept);
   }
+  openingWindows.add(windowId);
   const isAtOnce = await copies.match(AT_ONCE_NOTE) !== undefined;
   const opened = isAtOnce && page !== undefined ? page : await fromHost(request, kept);
   const isNewer = opened !== kept && await hashOf(opened.clone()) !== list[address];
@@ -240,6 +290,7 @@ async function loginPage(request, windowId) {
 
 // What a window of the login page asks for, and the pictures of the looks for a window of the program
 async function loginFile(request, windowId) {
+  openingWindows.delete(windowId);
   const list = listOfWindow.get(windowId);
   if (list === FROM_HOST) {
     return fetch(request);

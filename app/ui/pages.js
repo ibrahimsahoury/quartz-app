@@ -339,8 +339,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // ── 2.3 Opening a page ────────────────────────────────────────────────
   // For a page that work begins on: all of it is true now, and read once more when what he may see is not as before.
   async function readForWork({ connection, load }, allowing) {
-    const reading = await connection.readTrue(load);
-    return await allowing ? connection.readTrue(load) : reading;
+    const reading = await connection.readTrue(load, { isForm: true });
+    return await allowing ? connection.readTrue(load, { isForm: true }) : reading;
   }
 
   // Reads the page and draws it. → { comparing }: whether what is drawn is still true comes later; when it is not, a tap waits for the newer one.

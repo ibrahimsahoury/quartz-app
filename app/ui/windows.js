@@ -434,7 +434,7 @@ export const notice = (text, isDelete = false) => showNotice(text, isDelete ? 'd
 // Red with «!» for what went wrong or was not accepted
 export const warn = (text) => showNotice(text, 'del', '!');
 
-// Without a tick for what was only filled in, and is still to be saved. e.g. «نُسخ صنفان (10 قطع) من «كرسي بيج». راجعها ثم احفظ.»
+// Without a tick for what was only filled in, and is still to be saved. e.g. «نُسخ صنفان (10 قطع) من «كرسي بيج». راجعهما ثم احفظ.»
 export const tell = (text) => showNotice(text, 'info', 'i');
 
 // Something was saved: he reads that at once. The page behind it is read again meanwhile, and a tap on it waits for that.

@@ -49,6 +49,10 @@ export function countText(count, noun) {
   return `${number} ${{ few, many }[RULES.select(count)] ?? other}`;
 }
 
+// The word after what was counted, a verb or one with a pronoun: Arabic says it otherwise of one, of two and of more.
+// e.g. wordFor(2, 'انقله', 'انقلهما', 'انقلها') → 'انقلهما'. ! A verb that stands before the number is the same for every number: «سيُخصم طقمان»
+export const wordFor = (count, ofOne, ofTwo, ofMore) => ({ 1: ofOne, 2: ofTwo }[count] ?? ofMore);
+
 // How long from one moment to another. e.g. 75 minutes → '1:15 ساعة', 40 → '40 دقيقة', 3 → '3 دقائق'
 export function durationText(from, to) {
   const MS_PER_MINUTE = 60 * 1000;

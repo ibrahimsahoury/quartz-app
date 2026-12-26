@@ -53,6 +53,15 @@ async function change(work) {
 
 export const putOnPhone = (key, value) => change((place) => place.put(value, key));
 export const removeFromPhone = (key) => change((place) => place.delete(key));
+// Only when isMeant() says of what is kept there now that it is still the one to go. Read and deleted in ONE transaction, as in changeOnPhone().
+export const removeFromPhoneIf = (key, isMeant) => change((place) => {
+  const reading = place.get(key);
+  reading.onsuccess = () => {
+    if (isMeant(reading.result)) {
+      place.delete(key);
+    }
+  };
+});
 export const removeAllFromPhone = () => change((place) => place.clear());
 
 // Reads what is kept under the key and writes what newValueOf makes of it, both in ONE transaction: the phone lets nobody write between the
@@ -68,14 +77,34 @@ export const changeOnPhone = (key, newValueOf) => change((place) => {
   };
 });
 
-// For what he does not need now: the work goes on when the phone can't do it. e.g. await ifPossible(removeFromPhone(key))
+// Puts a value where another window of the program may have put a newer one meanwhile: that is looked at and the value written in ONE transaction,
+// as above. isOlder(value, kept): is the value the older one? Then nothing is written. → the one that stands there in the end
+// e.g. await putUnlessOlder('deliveries.7', list, (one, other) => one.number < other.number)
+export async function putUnlessOlder(key, value, isOlder) {
+  let standing = value;
+  await change((place) => {
+    const reading = place.get(key);
+    reading.onsuccess = () => {
+      if (reading.result !== undefined && isOlder(value, reading.result)) {
+        standing = reading.result;
+      } else {
+        place.put(value, key);
+      }
+    };
+  });
+  return standing;
+}
+
+// For what he does not need now: the work goes on when the phone can't do it. → what came of it, or undefined: the phone could not
+// e.g. await ifPossible(removeFromPhone(key))
 export async function ifPossible(changing) {
   try {
-    await changing;
+    return await changing;
   } catch (error) {
     if (error.reason !== NOT_KEPT) {
       throw error;
     }
+    return undefined;
   }
 }
 

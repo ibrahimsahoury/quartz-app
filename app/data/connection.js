@@ -13,7 +13,7 @@
 //    connection.gathered.readRows(…), readRowsOf(…), countRows(…), readYear(), runAction(…): the same questions, gathered with what else is asked in this
 //      turn into one request, each → { told: its answer, moment: at which it was true, or null } (together.js) · tellsMoments(): is it so by now?
 //    connection.readProgramFile(path): a file of the program itself, for the login page
-//    connection.askAssistant({ task, photo, or sound and its sound_type, choices }): what is read in a photo, or heard in a recording
+//    connection.askAssistant({ task, photo, or sound and its sound_type, choices, color_letters }): what is read in a photo, or heard in a recording
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
 //    connection.runAction(name, values)
