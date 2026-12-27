@@ -9,6 +9,7 @@
 //    render()       → html`…`
 //    onShown(view)  after it is on the screen (optional)
 //    onOpen()       he comes from another page: called before load() (optional)
+//    showAccount()  what stands in his account is not as before, e.g. the program was stopped for everybody: called by main.js (optional)
 //    hasPeriods     true when «اليوم», «شهر»… are chosen on it: over midnight it is read again before it is drawn (optional, not for a form)
 //    actions        {name: (element) => …} for data-act buttons, data-input boxes and data-submit forms
 //

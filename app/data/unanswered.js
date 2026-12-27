@@ -13,8 +13,9 @@
 //    and the other one's draft could never be saved after that.
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
-import { BEFORE_RESTORE, isObject, noAnswer } from './errors.js';
+import { BEFORE_RESTORE, noAnswer } from './errors.js';
 import { hashOf } from './hash.js';
+import { isRightAnswer } from './right-answers.js';
 
 const LIST_KEY  = 'quartz.unanswered';
 const SAME_MS   = 15 * 60 * 1000;            // not longer: the same amount from the same customer tomorrow is another payment
@@ -48,24 +49,16 @@ const NAMES = {
   create_production:       (answer) => `سند الإنتاج رقم ${answer.number}`,
 };
 
-// Of the saves that come with a request_id, these two have nothing to say when they have saved.
-const SAY_NOTHING = ['save_opening_stock', 'save_parts'];
-
-// Is it what the database answers when it has saved? The others tell what they made: what has a name above in an object, a definition maybe by its id.
-function isRightAnswer(name, answer) {
-  if (SAY_NOTHING.includes(name)) {
-    return answer === null;
-  }
-  return isObject(answer) || (NAMES[name] === undefined && typeof answer === 'string');
-}
-
 // What the database may say of a sending (public.what_became_of)
 const FATES = ['saved', 'nothing', 'unknown'];
 
-// askWhatBecameOf(requestId): the database's what_became_of() → { was, answer }
-async function fateOf(requestId, askWhatBecameOf) {
+// name: the action that it was sent with · askWhatBecameOf(requestId): the database's what_became_of() → { was, answer }
+// ! «saved» comes with what the action answered then, and is believed with that alone. (Only what makes a paper is asked about: the database remembers a
+//   definition, and what has nothing to say, in another form than it answers with.)
+async function fateOf(name, requestId, askWhatBecameOf) {
   const fate = await askWhatBecameOf(requestId);
-  if (!FATES.includes(fate?.was)) {
+  const isKnown = FATES.includes(fate?.was) && (fate.was !== 'saved' || isRightAnswer(name, fate.answer));
+  if (!isKnown) {
     throw noAnswer(fate);
   }
   return fate;
@@ -104,7 +97,7 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
       const others = NAMES[name] === undefined ? [] : readHis().filter((sent) => sent.name === name && sent.requestId !== requestId);
       const known = [];
       for (const other of others) {
-        known.push({ other, ...await fateOf(other.requestId, askWhatBecameOf) });
+        known.push({ other, ...await fateOf(name, other.requestId, askWhatBecameOf) });
       }
       const closed = known.filter(({ was }) => was === 'nothing').map(({ other }) => ({ ...other, isClosed: true }));
       writeWithout(known.filter(({ was }) => was !== 'unknown').map(({ other }) => other.requestId), closed);
@@ -118,7 +111,7 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
     // ! Asking claims the request for good (public.what_became_of writes its line): one that was not saved yet never will be. So it is
     //   asked only for a sending that can never go again: the pages decide that with isAskedAbout() of screens/draft-lines.js.
     async askAbout(name, requestId, askWhatBecameOf) {
-      const { was, answer } = await fateOf(requestId, askWhatBecameOf);
+      const { was, answer } = await fateOf(name, requestId, askWhatBecameOf);
       if (was !== 'unknown') {
         writeWithout([requestId]);
       }
@@ -126,8 +119,9 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
       return { was, name: isNamed ? NAMES[name](answer) : null };
     },
 
-    // Sends it with send(). It stays written down until the database has answered it, with what it made or with a refusal of its own: after that
-    // the next one like it is another one. ! Whatever else comes proves nothing, a mistake of the program too: what he sent may be saved.
+    // Sends it with send(), which ends well with the right answer alone (askDatabase in reading.js, addRow in connection.js). It stays written down
+    // until the database has answered it, with what it made or with a refusal of its own: after that the next one like it is another one.
+    // ! Whatever else comes proves nothing, a mistake of the program too: what he sent may be saved.
     // ! And the refusal after a restore speaks of this try alone. The one before it, which got no answer, may stand in the copy that came back: it
     //   stays written down, so the same thing typed anew carries its id, and another one like it asks about it first.
     async sendOnce(name, { mark, requestId }, send) {
@@ -135,9 +129,6 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
       writeWithout([requestId], [{ name, mark, requestId, sentAt: now(), by: whose() }]);
       try {
         const answer = await send();
-        if (!isRightAnswer(name, answer)) {
-          throw noAnswer(answer);
-        }
         writeWithout([requestId, ...closedOf(name)]);
         return answer;
       } catch (error) {

@@ -9,7 +9,8 @@
 //    2. ROWS
 //    3. SEVERAL QUESTIONS AT ONCE
 // ══════════════════════════════════════════════════════════════════════
-import { readAnswer, readSomething, stillChanging } from './errors.js';
+import { noAnswer, readAnswer, readSomething, stillChanging } from './errors.js';
+import { isRightAnswer } from './right-answers.js';
 
 // The gate of the database (PostgREST) says so when it knows no function of that name
 export const NO_SUCH_FUNCTION = 'PGRST202';
@@ -17,13 +18,23 @@ export const NO_SUCH_FUNCTION = 'PGRST202';
 // ──────────────────────────────────────────────────────────────────────
 //  1. ONE FUNCTION
 // ──────────────────────────────────────────────────────────────────────
+// What came for the function of that name → its answer. ! A yes that is not the answer of this function came from something on the way, and proves
+// nothing (right-answers.js).
+export function rightAnswer(name, came) {
+  const answer = readAnswer(came);
+  if (!isRightAnswer(name, answer, came.status)) {
+    throw noAnswer(answer);
+  }
+  return answer;
+}
+
 // Runs one database function: it saves everything the action touches, or nothing. → its answer
 export async function askDatabase(supabase, name, values, headers = {}) {
   let request = supabase.rpc(name, values);
   for (const [header, value] of Object.entries(headers)) {
     request = request.setHeader(header, value);
   }
-  return readAnswer(await request);
+  return rightAnswer(name, await request);
 }
 
 // The same text twice: nobody saved anything between the two (supabase/migrations/…5900_one_moment.sql).
@@ -42,7 +53,11 @@ async function readPage(supabase, source, { columns = '*', orderBy = ['id'], fil
   for (const column of orderBy) {
     query = query.order(column);
   }
-  return readSomething(await query.range(from, from + PAGE_ROWS - 1));
+  const rows = readSomething(await query.range(from, from + PAGE_ROWS - 1));
+  if (!Array.isArray(rows)) {
+    throw noAnswer(rows);
+  }
+  return rows;
 }
 
 // As many requests as a list of so many rows needs, some at the same time
@@ -85,7 +100,10 @@ export async function readRows(supabase, source, options = {}) {
 // How many rows readRows() would give, without the rows. ! One of them is asked for all the same: an answer without any tells no reason of a refusal.
 export async function countRows(supabase, source, { filter = (query) => query } = {}) {
   const answer = await filter(supabase.from(source).select('id', { count: 'exact' })).limit(1);
-  readSomething(answer);
+  const rows = readSomething(answer);
+  if (typeof answer.count !== 'number') {   // it stands beside the rows, and only the database's gate writes it there
+    throw noAnswer(rows);
+  }
   return answer.count;
 }
 
@@ -110,7 +128,7 @@ export async function readRowsOf(supabase, source, column, ids, { filter = (quer
 // ! One refusal among them refuses them all: whoever asked then asks each one alone (together.js).
 export async function readTogether(supabase, questions) {
   const answer = await supabase.rpc('read_together', { asked: questions });
-  return answer.error?.code === NO_SUCH_FUNCTION ? null : readSomething(answer);
+  return answer.error?.code === NO_SUCH_FUNCTION ? null : rightAnswer('read_together', answer);
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

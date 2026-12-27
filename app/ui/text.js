@@ -26,11 +26,11 @@ export function latinDigits(text) {
     .replaceAll('٬', ',');
 }
 
-// Without the invisible marks that a phone's keyboard or a copied text brings
-export const withoutMarks = (text) => text.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+// Without the invisible marks that a phone's keyboard or a copied text brings: of the direction, of joining, and of where a word may break
+export const withoutMarks = (text) => text.replace(/[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '');
 
-// Without those, and with single spaces.
-export const cleanText = (text) => withoutMarks(text).replace(/\s+/g, ' ').trim();
+// Without those, with single spaces, and each letter in one piece: some keyboards and copied texts have a hamza as a letter of its own.
+export const cleanText = (text) => withoutMarks(text).normalize('NFC').replace(/\s+/g, ' ').trim();
 
 // A comma parts thousands and nothing else. ! '1,5' stays as it is, so it is no number: it may mean 1.5, and must not become 15.
 const WITH_THOUSANDS = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
@@ -189,12 +189,18 @@ export const momentText = (moment) => `${dayText(moment)} ${clockText(moment)}`;
 // ──────────────────────────────────────────────────────────────────────
 //  3. SEARCHING AND SORTING
 // ──────────────────────────────────────────────────────────────────────
-// Two names with one key are the same name. The database has the same rule: private.name_key.
-// e.g. 'أحمد' and 'احمد' → the same key
+// What makes no other letter of the one that it stands with: the marks over and under an Arabic letter, of its vowels and of the Quran, the line that
+// stretches a word, what chooses the look of a sign (FE00 to FE0F), and the dot that is left of the Turkish «İ» when it is made small (0307)
+const NOT_READ = /[\u0307\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u0898-\u089F\u08CA-\u08FF\uFE00-\uFE0F]/g;
+
+// Two names with one key read the same, and are the same name. The database has the same rule, private.name_key: one list holds both to it
+// (app/tests/same-names.test.js). e.g. 'أحمد' and 'احمد' → the same key
+// ! NFKC first: a hamza that is a letter of its own joins its letter before the marks go, else 'مؤمن' would become 'مومن'. It makes the usual letters
+//   of those that are copied out of a PDF, too. The spaces last: a mark may stand alone between two of them.
+// ! The Persian yeh and kaf come from the keyboards that write the Persian digits.
 export function nameKey(text) {
-  return latinDigits(cleanText(text)).toLowerCase()
-    .replace(/[\u064B-\u0652\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا').replaceAll('ى', 'ي').replaceAll('ة', 'ه');
+  const read = withoutMarks(text.normalize('NFKC').toLowerCase()).replace(NOT_READ, '').replace(/\s+/g, ' ').trim();
+  return latinDigits(read).replace(/[أإآٱ]/g, 'ا').replace(/[ىی]/g, 'ي').replaceAll('ک', 'ك').replaceAll('ة', 'ه');
 }
 
 let sought = { typed: '', key: '' };   // what was searched for last

@@ -81,6 +81,7 @@ const LOGIN_LOCK = 'quartz.login-page';
 const NOTHING = new Map();   // held of a login page that stands on the phone whole
 
 const underHash = (address, hash) => `${address}?${hash}`;
+const isPage = (address) => address.endsWith('/');
 
 // e.g. …/program/app/index.html?copy=quartz-program-17… → …/program/app/index.html
 const withoutQuery = (address) => address.split(/[?#]/)[0];
@@ -112,9 +113,14 @@ async function publishedFile(copies, address, hash) {
   return came;
 }
 
-// As the phone keeps a file: without the host's word that a browser may go on with it for 10 minutes. ! The iPhone's engine takes it from its own
-// memory that long, past this service worker: a new page with the code of the one before it.
-const asKept = (answer) => new Response(answer.body, { headers: { 'content-type': answer.headers.get('content-type') } });
+// As the host names the types of our files. ! Its answer is asked only for a kind that is new here: right bytes that came as text never ran again.
+const TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2' };
+const typeOf = (address, file) => TYPES[isPage(address) ? 'html' : address.split('.').at(-1)] ?? file.headers.get('content-type');
+
+// As the phone keeps a file: with the type of its name, and without the host's word that a browser may go on with it for 10 minutes. ! The iPhone's
+// engine takes it from its own memory that long, past this service worker: a new page with the code of the one before it.
+const asKept = (address, file) => new Response(file.body, { headers: { 'content-type': typeOf(address, file) } });
 
 // → path → hash. ! Something else in its place is no list: an empty one would take the whole copy away.
 async function publishedList() {
@@ -127,17 +133,18 @@ async function publishedList() {
 }
 
 // → a file of this login page, or undefined where it is not here. ! A phone from before has no list, and its files stand there without a hash.
+// Whatever an older service worker, or app/data/look.js, wrote there as it came is given as it would be kept today.
 async function fileIn(copies, { list, held }, address) {
   const place = underHash(address, list[address]);
-  return held.get(place)?.clone() ?? await copies.match(place) ?? copies.match(address);
+  const file = held.get(place)?.clone() ?? await copies.match(place) ?? await copies.match(address);
+  const isAsItCame = file !== undefined && (file.headers.get('content-type') !== typeOf(address, file) || file.headers.has('cache-control'));
+  return isAsItCame ? asKept(address, file) : file;
 }
 
 // The code and the colours that a page asks for itself, and what a code file imports: found as tools/build.js finds them for the list. ! Nothing
 // more, or a right list would be refused: the page of a look names its manifest and its pictures too, and no list has them.
 const NAMED_IN_PAGE = /(?:href|src)="([^"#:]+\.(?:css|js))"/g;
 const NAMED_IN_CODE = /^(?:import|export)\b[^;]*? from '(\.[^']+)';/gm;
-
-const isPage = (address) => address.endsWith('/');
 
 // → the addresses that a page or a code file of a login page names
 async function namedIn(copies, login, address) {
@@ -222,7 +229,7 @@ async function keepPublished(page) {
   const missing = wanted.filter(([address, hash]) => !before.includes(underHash(address, hash)));
   const newest = { list: Object.fromEntries(all), held: new Map() };
   await Promise.all(missing.map(async ([address, hash]) =>
-    keepOrHold(copies, newest.held, underHash(address, hash), asKept(await publishedFile(copies, address, hash)))));
+    keepOrHold(copies, newest.held, underHash(address, hash), asKept(address, await publishedFile(copies, address, hash)))));
   if (JSON.stringify(newest.list) !== JSON.stringify(listBefore)) {
     const pagesHere = Object.keys(listBefore).filter((address) => isPage(address) && before.includes(underHash(address, listBefore[address])));
     const pagesOfBefore = before.filter(isPage);   // without a hash
@@ -311,13 +318,13 @@ async function newestInTime(bringing, kept) {
   return newest ?? kept;
 }
 
-// A page that this phone does not have: the host's answer goes through as it is. When it is the page of the login page that the phone has, its files
-// come from there.
+// A page that this phone does not have: the host's answer goes through as it is. When it is the page of the login page that the phone has, it is
+// given as the phone would keep it, and its files come from there.
 async function pageOfHost(request, id, kept) {
   const page = await fetch(request);
   const isOfPhone = await hashOf(page.clone()) === kept.list[plainAddress(request.url)];
   loginOfWindow.set(id, isOfPhone ? kept : FROM_HOST);
-  return page;
+  return isOfPhone ? asKept(plainAddress(request.url), page) : page;
 }
 
 // A window of the login page opens: from the phone at once, when the login page is there whole and there was room for every new one.
@@ -325,14 +332,10 @@ async function loginPage(request, windowId, bringing) {
   const address = plainAddress(request.url);
   const copies = await caches.open(LOGIN_COPY);
   const kept = { list: await keptList(copies), held: NOTHING };
-  const page = await copies.match(underHash(address, kept.list[address]));
   const id = windowId || NAMELESS;
   openingWindows.add(id);
   loginOfWindow.set(id, kept);   // ! before it waits: its files stay as long
   const isAtOnce = windowId && await copies.match(AT_ONCE_NOTE) !== undefined;
-  if (isAtOnce && page !== undefined) {
-    return page;
-  }
   const hasNothing = kept.list[HOME] === undefined && await copies.match(address) === undefined;
   const login = isAtOnce || hasNothing ? kept : await newestInTime(bringing, kept);
   const opened = await fileIn(copies, login, address);

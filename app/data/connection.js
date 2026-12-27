@@ -37,7 +37,8 @@ import {
 } from './errors.js';
 import { createOwnSession } from './own-session.js';
 import { actionQuestion, countQuestion, READING, rowsQuestion } from './questions.js';
-import { askDatabase, countRows, NO_SUCH_FUNCTION, readMoment, readRows, readRowsOf, readTogether } from './reading.js';
+import { askDatabase, countRows, NO_SUCH_FUNCTION, readMoment, readRows, readRowsOf, readTogether, rightAnswer } from './reading.js';
+import { isRowMade, isThatRow } from './right-answers.js';
 import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
 import { addressOfPhoto, listPhotos, photoAddresses, putPhoto, readPhoto, readProgramFile, uploadPhoto } from './stored-files.js';
 import { createTogether } from './together.js';
@@ -70,13 +71,14 @@ function deviceToken(storage) {
 // ──────────────────────────────────────────────────────────────────────
 //  2. SIGNING IN
 // ──────────────────────────────────────────────────────────────────────
-// Every request to a server function (supabase/functions): 'login', 'assistant' or 'push'. → its answer
+// Every request to a server function (supabase/functions): 'login', 'assistant' or 'push'. → its answer. ! Each of theirs has a word in `result`: a yes
+// without one came from something on the way.
 async function askServer(supabase, name, body) {
   const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
     throw functionError(error);
   }
-  if (!isObject(data)) {
+  if (!isObject(data) || typeof data.result !== 'string') {
     throw noAnswer(data);
   }
   if (data.result === 'refused' && data.message !== undefined) {   // without words it is an answer: the owner refused his request for a new PIN
@@ -141,7 +143,7 @@ async function readAccountNow(supabase, session) {
     if (answer.error?.code === NO_SUCH_FUNCTION) {
       return { account: await askDatabase(supabase, 'my_account', {}), moment: null };
     }
-    return readSomething(answer);
+    return rightAnswer('account_now', answer);
   } catch (error) {
     if (session.isKept()) {
       throw ofReading(error);
@@ -190,8 +192,8 @@ async function addRow(supabase, unanswered, table, values, moment) {
   return unanswered.sendOnce(name, sent, async () => {
     const answer = await sayingMoment(supabase.from(table).insert({ ...values, id: sent.requestId }), moment);
     const isThereAlready = answer.error?.code === '23505' && String(answer.error.message).includes(`"${table}_pkey"`);
-    if (!isThereAlready) {
-      readAnswer(answer);
+    if (!isThereAlready && !isRowMade({ data: readAnswer(answer), status: answer.status })) {
+      throw noAnswer(answer.data);
     }
     return sent.requestId;
   });
@@ -220,7 +222,10 @@ async function changeOne(supabase, request, table, seen, { number, mark }, momen
   if (answer.error?.code === NOT_ONE_ROW) {
     throw await whyNothing(supabase, table, seen);
   }
-  readSomething(answer);
+  const row = readSomething(answer);
+  if (!isThatRow(row, seen.id)) {
+    throw noAnswer(row);
+  }
 }
 
 // row: { id, version } as he saw it, and what it becomes. The database refuses another version (supabase/migrations/…6500_definitions_as_seen.sql).

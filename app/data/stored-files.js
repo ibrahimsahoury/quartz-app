@@ -30,20 +30,25 @@ function photoStore(supabase, signal) {
   return store;
 }
 
-const ALREADY_THERE = '409';
-const ALREADY_THERE_WORDS = ['The resource already exists', 'ResourceAlreadyExists', 'KeyAlreadyExists'];   // the last two: the code of a newer Storage
+const BAD_REQUEST = 400;
 
-// Does Storage itself say that this photo lies there already? It answers 400 then, and its reason is the number in the body. ! When the body has none,
-// the library puts the answer's own status in its place: a 409 of something on the way, e.g. of Cloudflare when it can't find the server, is no word
-// about the photo.
-const saysAlreadyThere = ({ status, statusCode, code, message }) =>
-  (String(statusCode) === ALREADY_THERE && String(status) !== ALREADY_THERE) || [message, code].some((word) => ALREADY_THERE_WORDS.includes(word));
+// What Storage may say of a photo. number: its reason, in the body of its answer · words: the sentences that go with it, and the codes of a newer Storage
+const ALREADY_THERE = { number: 409, words: ['The resource already exists', 'ResourceAlreadyExists', 'KeyAlreadyExists'] };
+const NOT_THERE     = { number: 404, words: ['Object not found', 'The specified key does not exist.', 'NoSuchKey'] };
+
+// Is this what Storage itself says of the photo? It answers 400, and its reason is the number in the body. When the answer's own status is that number,
+// only the words prove that Storage wrote it: a 409 or a 404 may be of something on the way, e.g. of Cloudflare when it can't find the server, and the
+// library puts the status in the place of a number that the body does not have. ! Under any other status it is no word about the photo, whatever stands
+// in the body: a server in trouble (503) says nothing about one.
+const isItsWord = ({ status, statusCode, code, message }, { number, words }) =>
+  (status === BAD_REQUEST && String(statusCode) === String(number))
+  || ([BAD_REQUEST, number].includes(status) && [message, code].some((word) => words.includes(word)));
 
 // Sends a photo to its path. ! Nothing is ever replaced there: one that lies there already is the same photo.
 // signal: cuts it on its way, when nobody waits for it any more. Then nobody knows whether it came.
 export async function putPhoto(supabase, path, blob, signal) {
   const { data, error } = await fromStorage(photoStore(supabase, signal).upload(path, blob, { contentType: blob.type }));
-  const isAlreadyThere = error !== null && saysAlreadyThere(error);
+  const isAlreadyThere = error !== null && isItsWord(error, ALREADY_THERE);
   if (isAlreadyThere) {
     return;
   }
@@ -112,27 +117,16 @@ export async function listPhotos(supabase, folder) {
   }
 }
 
-const NOT_THERE = '404';
+let askedAlone = 0;   // how many questions there were about one photo alone
 
-// Does Storage itself say that it has no such file? It answers 400 then, and its reason is the number in the body (as in errors.js). ! Nothing else
-// says so: a request that took too long, an address that is too old and a page of the network are no answer about the photo.
-async function isNotThere(answer) {
-  const told = await answer.json().catch(() => null);
-  return isObject(told) && String(told.statusCode) === NOT_THERE;
-}
-
-const BAD_REQUEST = 400;
-const NO_SUCH_KEY = 'NoSuchKey';   // the same in one word, in the answers of a newer Storage
-
-// The same, of an error that the library made of the answer. ! Under another status its number proves nothing: when the body has none, as in a page of
-// the network, the library puts the answer's own status in its place.
-const saysNotThere = ({ status, statusCode, code }) => (status === BAD_REQUEST && String(statusCode) === NOT_THERE) || code === NO_SUCH_KEY;
-
-// The address of one photo that got none among the others: an answer for many may lack one that is there. Asked about it alone, the store says
-// whether it has it. → its address, or null: the store itself says that it has no such photo
+// The address of one photo, asked about it alone: an answer for many may lack one that is there, and here the store itself says whether it has it.
+// ! Each time another address, also than that of photoAddresses(). The store signs one with the second of the question and the second of its end alone:
+// the same question in the same second gets the same address, and there again whatever something on the way keeps under it. So each question asks for a
+// second more than the one before it. → its address, or null: the store itself says that it has no such photo
 export async function addressOfPhoto(supabase, path) {
-  const { data, error } = await fromStorage(supabase.storage.from('photos').createSignedUrl(path, PHOTO_ADDRESS_SECONDS));
-  if (error && saysNotThere(error)) {
+  askedAlone += 1;
+  const { data, error } = await fromStorage(supabase.storage.from('photos').createSignedUrl(path, PHOTO_ADDRESS_SECONDS + askedAlone));
+  if (error && isItsWord(error, NOT_THERE)) {
     return null;
   }
   if (error) {
@@ -162,7 +156,8 @@ export async function readPhoto(address, signal) {
     const bytes = await answer.arrayBuffer().catch((error) => { throw readableError(error, 0); });   // it was cut on its way
     return new Uint8Array(bytes);
   }
-  if (await isNotThere(answer)) {
+  const told = await answer.json().catch(() => null);
+  if (isObject(told) && isItsWord({ ...told, status: answer.status }, NOT_THERE)) {
     return null;
   }
   throw noAnswer(answer.status);

@@ -22,7 +22,7 @@ import { letProgramBack } from '../data/program.js';
 import { cardBrand } from '../ui/brand.js';
 import { html } from '../ui/html.js';
 import { smallIcon } from '../ui/icons.js';
-import { canInstall, installApp, isInstalled } from '../ui/install.js';
+import { installApp, installButton, isInstalled } from '../ui/install.js';
 import { pinField, textField } from '../ui/parts.js';
 import { cleanText, latinDigits, PIN_MIN_DIGITS, readName, readNewPin } from '../ui/text.js';
 import { explain, notice } from '../ui/windows.js';
@@ -109,7 +109,7 @@ export function loginPage(app) {
 
   // installing comes before signing in: on iPhone the icon counts as a new phone, and the owner would have to approve twice
   const loginLinks = () => html`<button type="button" class="linkb" data-act="forgot">نسيت رقمي السري؟</button>
-    ${canInstall() && html`<button type="button" class="linkb" data-act="install">تنزيل التطبيق على الجهاز</button>`}`;
+    ${installButton('linkb')}`;
   const backLink = html`<button type="button" class="linkb" data-act="back">العودة إلى الدخول</button>`;
 
   // whose finger opens the program on this phone, until he types another name

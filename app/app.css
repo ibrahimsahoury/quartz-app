@@ -7,6 +7,9 @@
 
 /* a button whose work is not finished: a second tap does nothing (ui/windows.js) */
 [data-act][aria-busy=true]{opacity:.6;cursor:progress}
+/* a switch of «حسابي» is a label over an unseen box (css/auth.css): so the label pales, as long as nobody has confirmed what it shows */
+.au-notify input[aria-busy=true]{opacity:0}
+.au-notify label:has([aria-busy=true]){opacity:.6}
 
 /* The second tap of a double tap presses nothing (ui/double-tap.js): it falls on something empty that lies over everything for a moment, over the
    whole page when a window or a notice comes up, over the spot of his tap when a window closed or another page came. The keyboard goes on */

@@ -5,6 +5,7 @@
 //  and a form with [data-submit] is sent to it.
 //  ! He decides on what he sees. While nobody knows whether what stands there is true, a tap waits, and then goes on with the same button of
 //  the page that was drawn anew (ui/pressed.js).
+//  ! The browser ticks a box by itself with every tap on it, also with one that does nothing here: that tick is taken back (press).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT WAITED
@@ -45,6 +46,13 @@ async function runSafely(work) {
 function makeHands(pages, { isSure, untilSure }) {
   const inTurn = oneByOne();
   const act = (button) => pages.current.actions[button.dataset.act](button);
+  // For a tap that waited. isTicked: what it asked of a box, undefined of a button. The box that stands there by now says that too.
+  const actWith = (isTicked) => (button) => {
+    if (isTicked !== undefined) {
+      button.checked = isTicked;
+    }
+    return act(button);
+  };
   const submit = (form) => pages.current.actions[form.dataset.submit](form);
 
   // work: act or submit. mark: runOnce or submitForm, for the button or form of the page that was drawn anew: it works now, not the old one.
@@ -61,9 +69,15 @@ function makeHands(pages, { isSure, untilSure }) {
   }
 
   return {
-    // ! At once when nothing is in doubt: a phone opens its photos only in the same moment as the tap.
-    press: (button) => runOnce(button, () => runSafely(
-      () => (isSure(button) ? act(button) : workWhenSure(button, untilSure(button), act, runOnce)))),
+    // ! At once when nothing is in doubt: a phone opens its photos only in the same moment as the tap. → did it begin at once? Not a second
+    //   tap while the first one is at work: it does nothing.
+    press: (button) => {
+      const isAtOnce = !button.hasAttribute('aria-busy') && isSure(button);
+      const { checked } = button;
+      runOnce(button, () => runSafely(
+        () => (isAtOnce ? act(button) : workWhenSure(button, untilSure(button), actWith(checked), runOnce))));
+      return isAtOnce;
+    },
     send: (form) => {
       const finding = isSure(form) ? null : untilSure(form);   // ! it looks at the form before that is marked as working
       submitForm(form, () => (finding === null ? submit(form) : workWhenSure(form, finding, submit, submitForm)));
@@ -90,7 +104,10 @@ export function listenToTaps(view, pages, sureness) {
     } else if (element.dataset.act === 'try-again') {
       pages.refresh();
     } else {
-      press(element);
+      const isAtOnce = press(element);
+      if (!isAtOnce) {
+        event.preventDefault();   // ! else a box would show what nobody has asked the server for
+      }
     }
   });
   // a tile or a card is not a real button: the keyboard presses it here
