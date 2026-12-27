@@ -58,8 +58,8 @@ input::placeholder,textarea::placeholder{color:#704a3e;opacity:1}
    a browser that can't make it so gives it the whole row, and the unit stands at the end of the box */
 .inrow:has(>.unit){gap:6px;height:48px;padding:0 14px;border:1px solid var(--edge-line);border-radius:13px;background:var(--surface);cursor:text}
 .inrow:focus-within:has(>.unit){outline:3px solid var(--accent-soft);border-color:var(--accent-ink)}
-:is(#view,#modal-root) .inrow:has(>.unit)>input{field-sizing:content;height:46px;padding:0;border:0;outline:0;background:none}
-@supports (field-sizing:content){:is(#view,#modal-root) .inrow:has(>.unit)>input{flex:0 1 auto;width:auto;min-width:12px}}
+:is(#view,#modal-root) .inrow>input:has(+.unit){field-sizing:content;height:46px;padding:0;border:0;outline:0;background:none}
+@supports (field-sizing:content){:is(#view,#modal-root) .inrow>input:has(+.unit){flex:0 1 auto;width:auto;min-width:12px}}
 .inrow>input:placeholder-shown+.unit{display:none}
 .unit{font-family:var(--f-field);font-size:16px;font-weight:500}
 /* a few fields that belong together stand in a card of their own, with its title in the middle (drawing 72) */

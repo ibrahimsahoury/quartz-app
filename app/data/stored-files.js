@@ -30,11 +30,20 @@ function photoStore(supabase, signal) {
   return store;
 }
 
+const ALREADY_THERE = '409';
+const ALREADY_THERE_WORDS = ['The resource already exists', 'ResourceAlreadyExists', 'KeyAlreadyExists'];   // the last two: the code of a newer Storage
+
+// Does Storage itself say that this photo lies there already? It answers 400 then, and its reason is the number in the body. ! When the body has none,
+// the library puts the answer's own status in its place: a 409 of something on the way, e.g. of Cloudflare when it can't find the server, is no word
+// about the photo.
+const saysAlreadyThere = ({ status, statusCode, code, message }) =>
+  (String(statusCode) === ALREADY_THERE && String(status) !== ALREADY_THERE) || [message, code].some((word) => ALREADY_THERE_WORDS.includes(word));
+
 // Sends a photo to its path. ! Nothing is ever replaced there: one that lies there already is the same photo.
 // signal: cuts it on its way, when nobody waits for it any more. Then nobody knows whether it came.
 export async function putPhoto(supabase, path, blob, signal) {
   const { data, error } = await fromStorage(photoStore(supabase, signal).upload(path, blob, { contentType: blob.type }));
-  const isAlreadyThere = error !== null && String(error.statusCode) === '409';
+  const isAlreadyThere = error !== null && saysAlreadyThere(error);
   if (isAlreadyThere) {
     return;
   }
@@ -57,6 +66,9 @@ export async function uploadPhoto(supabase, folder, blob) {
   await putPhoto(supabase, path, blob);
   return path;
 }
+
+// The hash in the name of a photo, or null: the program names none otherwise, but the data may. name: its path, or an address of it
+export const hashIn = (name) => /\/([0-9a-f]{64})\.\w+(?:\?|$)/.exec(name)?.[1] ?? null;
 
 const PHOTO_ADDRESS_SECONDS = 60 * 60;
 
@@ -81,7 +93,7 @@ export async function photoAddresses(supabase, paths) {
 const LISTED_AT_ONCE = 1000;
 
 // What lies in one folder of the store. ! It is asked until an answer is empty: a server may give fewer at once than it was asked for.
-// → [{ path, size in bytes }]
+// → [{ path, size in bytes, or null when the store does not tell it }]
 export async function listPhotos(supabase, folder) {
   const photos = [];
   while (true) {
@@ -96,7 +108,7 @@ export async function listPhotos(supabase, folder) {
     if (data.length === 0) {
       return photos;
     }
-    photos.push(...data.map(({ name, metadata }) => ({ path: `${folder}/${name}`, size: metadata?.size ?? 0 })));
+    photos.push(...data.map(({ name, metadata }) => ({ path: `${folder}/${name}`, size: metadata?.size ?? null })));
   }
 }
 
@@ -129,11 +141,24 @@ export async function addressOfPhoto(supabase, path) {
   return data.signedUrl;
 }
 
+const WHOLE_FILE = 200;
+
+// Does this answer bring a file as the store has it? ! The other yeses bring a part of it (206), nothing (204), or what something on the way made of it
+// (203), and a browser opens a part of a photo as if it were all of it.
+export const bringsWholeFile = (answer) => answer.status === WHOLE_FILE;
+
+// Is this the photo of this address, all of it? ! Something on the way may call a part of it the whole. Without a hash in its name nobody can tell.
+export async function isPhotoOf(address, photo) {
+  const hash = hashIn(address);
+  return hash === null || await hashOfBytes(await photo.arrayBuffer()) === hash;
+}
+
 // The bytes of one photo. address: of photoAddresses(), so the browser needs one request for it and not two. Not kept by the browser: a
-// thousand of them would push everything else out of its place. signal: cuts it on its way. → a Uint8Array, or null: the store has no such photo
+// thousand of them would push everything else out of its place. signal: cuts it on its way. → a Uint8Array, or null: the store has no such photo.
+// ! They may still be a page of the network: whoever asks for a photo knows it by its hash and its size (backup/photos.js)
 export async function readPhoto(address, signal) {
   const answer = await patientFetch(address, { cache: 'no-store', signal }).catch((error) => { throw readableError(error, 0); });
-  if (answer.ok) {
+  if (bringsWholeFile(answer)) {
     const bytes = await answer.arrayBuffer().catch((error) => { throw readableError(error, 0); });   // it was cut on its way
     return new Uint8Array(bytes);
   }

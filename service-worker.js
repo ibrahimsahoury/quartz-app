@@ -6,7 +6,8 @@
 //    program/…   downloaded after signing in by app/data/program.js, and given from the phone only. Each version stands whole in a copy of
 //                its own, and a window goes on with the one that it was opened from, also when another window has brought a newer one
 //    the rest    the login page: from the phone at once when it is there whole, so nobody waits for the host, or for its trouble. A new one comes
-//                behind it, whole too, and shows the next time. Whatever is not on the phone comes from the internet
+//                behind it, whole too, and shows the next time. A phone without room for a new one asks the host first, and holds it in the memory:
+//                it opens there when all of it has come, else the one of the phone. Whatever is not on the phone comes from the internet
 //  ! No data of the factory is kept here. The one list that stays on the phone is a driver's own deliveries, without prices
 //    (app/screens/delivery-data.js).
 // ══════════════════════════════════════════════════════════════════════
@@ -32,6 +33,9 @@ const VERSION_FILE = `${PROGRAM}version.json`;
 const LOOK_NOTE    = `${HOME}look`;           // which look the app has on this phone: app/data/look.js writes it
 const BADGE        = `${HOME}badge-96.png`;   // the small white bell in the top bar of an Android
 
+// How long a window waits for a new login page where the host is asked first: as long as app/entry.js waits for a new version of the program
+const LONGEST_WAIT_MS = 6000;
+
 // ──────────────────────────────────────────────────────────────────────
 //  2. THE COPIES OF THE PROGRAM
 // ──────────────────────────────────────────────────────────────────────
@@ -48,12 +52,16 @@ async function newestCopy() {
 // The copy that a window was opened from stands in its address. → null in one that was opened before 2026-12-23
 const copyInAddress = (address) => new URL(address).searchParams.get('copy');
 
+// The windows of the program that asked for no file yet → their copy. ! The browser does not name one that is still opening among the open windows
+const openingPrograms = new Map();
+
 // After an update: the versions before it, once no open window works with them.
 async function removeOldCopies() {
   const names = await programCopies();
   const newest = await newestCopy();
+  const opening = [...openingPrograms.values()];   // ! before the browser is asked: one may open while it answers
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const inUse = windows.map(({ url }) => copyInAddress(url));
+  const inUse = [...opening, ...windows.map(({ url }) => copyInAddress(url))];
   const old = names.filter((name) => names.indexOf(name) < names.indexOf(newest) && !inUse.includes(name));
   await Promise.all(old.map((name) => caches.delete(name)));
 }
@@ -65,7 +73,12 @@ async function removeOldCopies() {
 // The list of this copy, address → hash, is written last: whoever opens the login page from that moment on gets the new one, all of it. The list
 // names every page (…/7/ is one for each look), also those that this phone has not opened yet, and does not keep.
 // ! Until 2026-12-25 they stood there without a hash, as they came: a phone from before has them so until it was online once.
+//
+// Where a function takes a login page it is { list, held }:
+//   list   address → hash, for all its files
+//   held   address?hash → file, for those that this phone had no room for: they stay in the memory, for the window that was given this login page
 const LOGIN_LOCK = 'quartz.login-page';
+const NOTHING = new Map();   // held of a login page that stands on the phone whole
 
 const underHash = (address, hash) => `${address}?${hash}`;
 
@@ -113,6 +126,12 @@ async function publishedList() {
   return list;
 }
 
+// → a file of this login page, or undefined where it is not here. ! A phone from before has no list, and its files stand there without a hash.
+async function fileIn(copies, { list, held }, address) {
+  const place = underHash(address, list[address]);
+  return held.get(place)?.clone() ?? await copies.match(place) ?? copies.match(address);
+}
+
 // The code and the colours that a page asks for itself, and what a code file imports: found as tools/build.js finds them for the list. ! Nothing
 // more, or a right list would be refused: the page of a look names its manifest and its pictures too, and no list has them.
 const NAMED_IN_PAGE = /(?:href|src)="([^"#:]+\.(?:css|js))"/g;
@@ -120,21 +139,20 @@ const NAMED_IN_CODE = /^(?:import|export)\b[^;]*? from '(\.[^']+)';/gm;
 
 const isPage = (address) => address.endsWith('/');
 
-// → the addresses that a page or a code file names
-async function namedIn(copies, address, hash) {
-  const file = await copies.match(underHash(address, hash));
+// → the addresses that a page or a code file of a login page names
+async function namedIn(copies, login, address) {
+  const file = await fileIn(copies, login, address);
   const names = (await file.text()).matchAll(isPage(address) ? NAMED_IN_PAGE : NAMED_IN_CODE);
   return Array.from(names, ([, name]) => new URL(name, address).href);
 }
 
 // Does a new list name all that has to be there: the pages that open from this phone, and each file that its pages and their code ask for?
 // ! One that lacks a file is good JSON too, and in the place of the list before it nothing would open any more without internet.
-// files: [address, hash] of what the new list brought here. pagesHere: the addresses of the pages that open from this phone now
-async function checkList(copies, files, pagesHere) {
-  const inList = new Set(files.map(([address]) => address));
-  const asking = files.filter(([address]) => isPage(address) || address.endsWith('.js'));
-  const named = await Promise.all(asking.map(([address, hash]) => namedIn(copies, address, hash)));
-  const lacking = [...pagesHere, ...named.flat()].filter((address) => !inList.has(address));
+// login: the new one. brought: the addresses of its files that are here now. pagesHere: those of the pages that open from this phone now
+async function checkList(copies, login, brought, pagesHere) {
+  const asking = brought.filter((address) => isPage(address) || address.endsWith('.js'));
+  const named = await Promise.all(asking.map((address) => namedIn(copies, login, address)));
+  const lacking = [...pagesHere, ...named.flat()].filter((address) => !brought.includes(address));
   if (lacking.length > 0) {
     throw new Error(`The list of the login page does not name ${lacking}`);
   }
@@ -159,7 +177,35 @@ async function writeText(copies, address, text) {
   }
 }
 
-// page: the address that he opened, e.g. …/7/
+// A file of a new login page that finds no room on the phone is held.
+async function keepOrHold(copies, held, place, file) {
+  try {
+    await write(copies, place, file.clone());
+  } catch (error) {
+    console.error(error);
+    held.set(place, file);
+  }
+}
+
+// A new login page that stands on the phone whole takes the place of the ones before it. files: [address, hash] of those that it has there.
+// before: the addresses that the phone had
+async function putInPlace(copies, { list }, files, before) {
+  await writeText(copies, LOGIN_LIST, JSON.stringify(list));
+  await writeText(copies, AT_ONCE_NOTE, '');
+
+  // The files of the ones before it go, once no open window was given its page from them. What app/data/look.js keeps here stays: it has no
+  // hash, and the list does not name it
+  const isOneUnknown = await forgetClosedWindows();
+  if (isOneUnknown) {
+    return;   // its page may be of any of them
+  }
+  const inUse = [...loginOfWindow.values()].flatMap((login) => Object.entries(login.list));
+  const rightOnes = [...files, ...inUse].map(([address, hash]) => underHash(address, hash));
+  const old = before.filter((address) => !rightOnes.includes(address) && (address.includes('?') || plainAddress(address) in list));
+  await Promise.all(old.map((address) => copies.delete(address)));
+}
+
+// page: the address that he opened, e.g. …/7/. → the newest login page, once all of it is here: on the phone, or held where there is no room
 async function keepPublished(page) {
   const published = await publishedList();
   const copies = await caches.open(LOGIN_COPY);
@@ -174,24 +220,20 @@ async function keepPublished(page) {
   // 2. What is not there yet. ! The list comes last: one file that does not come, finds no room, or is not named in a new list, and the login page
   //    before it stays
   const missing = wanted.filter(([address, hash]) => !before.includes(underHash(address, hash)));
+  const newest = { list: Object.fromEntries(all), held: new Map() };
   await Promise.all(missing.map(async ([address, hash]) =>
-    write(copies, underHash(address, hash), asKept(await publishedFile(copies, address, hash)))));
-  const newList = JSON.stringify(Object.fromEntries(all));
-  if (newList !== JSON.stringify(listBefore)) {
+    keepOrHold(copies, newest.held, underHash(address, hash), asKept(await publishedFile(copies, address, hash)))));
+  if (JSON.stringify(newest.list) !== JSON.stringify(listBefore)) {
     const pagesHere = Object.keys(listBefore).filter((address) => isPage(address) && before.includes(underHash(address, listBefore[address])));
-    await checkList(copies, wanted, pagesHere);
+    const pagesOfBefore = before.filter(isPage);   // without a hash
+    await checkList(copies, newest, wanted.map(([address]) => address), [...pagesHere, ...pagesOfBefore]);
   }
-  await writeText(copies, LOGIN_LIST, newList);
-  await writeText(copies, AT_ONCE_NOTE, '');
-
-  // 3. The files of the ones before it go, once no open window was given its page from them. What app/data/look.js keeps here stays: it has no
-  //    hash, and the list does not name it
-  await forgetClosedWindows();
-  const addresses = all.map(([address]) => address);
-  const inUse = [...listOfWindow.values()].flatMap((list) => Object.entries(list));
-  const rightOnes = [...wanted, ...inUse].map(([address, hash]) => underHash(address, hash));
-  const old = before.filter((address) => !rightOnes.includes(address) && (address.includes('?') || addresses.includes(plainAddress(address))));
-  await Promise.all(old.map((address) => copies.delete(address)));
+  if (newest.held.size === 0) {
+    await orStay(() => putInPlace(copies, newest, wanted, before));   // ! the list alone may find no room, too
+  } else {
+    await forgetClosedWindows();   // and what was held for them
+  }
+  return newest;
 }
 
 // One opening after the other: what the first has just written looks old to one that was given an older list.
@@ -228,85 +270,135 @@ async function keptList(copies) {
 // → what this phone has for an address of the login page, or undefined
 async function keptLoginFile(address) {
   const copies = await caches.open(LOGIN_COPY);
-  const list = await keptList(copies);
-  return await copies.match(underHash(address, list[address])) ?? copies.match(address);
+  return fileIn(copies, { list: await keptList(copies), held: NOTHING }, address);
 }
 
 // ──────────────────────────────────────────────────────────────────────
 //  4. GIVING A FILE
 // ──────────────────────────────────────────────────────────────────────
-// A window of the login page → the list that its page was given from. ! All its files come from the same login page, also when a newer one has
-// come whole meanwhile: the page of one with a file of the other may open nothing. FROM_HOST in the place of a list: its page is newer than the
-// one that the phone has, so its files come from the host, and no older one instead.
-// A window that is not here was opened by the service worker before this one, or on a full phone, or this one was stopped in the middle: each
-// file comes from the internet first.
-const listOfWindow = new Map();
-const FROM_HOST = {};
+// A window of the login page → the login page that its page was given from. ! All its files come from the same one, also when a newer one has come
+// whole meanwhile: the page of one with a file of the other may open nothing. FROM_HOST in its place: the page is newer than the login page that the
+// phone has, so its files come from the host, and no older one instead.
+const loginOfWindow = new Map();
+const FROM_HOST = { list: {}, held: NOTHING };
+const NAMELESS = 'no name';   // Safari before 16 does not name a window that opens: there the one that opened last stands for all
+const loginOf = (id) => loginOfWindow.get(id) ?? loginOfWindow.get(NAMELESS);
 
 // The windows of the login page that asked for no file yet. ! The browser does not name one that is still opening among the open windows
 const openingWindows = new Set();
 
-// A window that is closed holds the files of its login page no longer.
+// A window that is closed holds the files of its login page no longer. → is one open that this service worker does not know? (fileOfUnknown)
 async function forgetClosedWindows() {
-  const opened = [...listOfWindow.keys()].filter((id) => !openingWindows.has(id));   // ! before the browser is asked: one may open while it answers
-  if (opened.length === 0) {
-    return;   // e.g. while the service worker is installed: nothing that it does then may wait for windows
+  if (loginOfWindow.size === 0) {
+    return false;   // while the service worker is installed: nothing that it does then may wait for windows
   }
+  const opened = [...loginOfWindow.keys()].filter((id) => !openingWindows.has(id));   // ! before the browser is asked: one may open while it answers
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const open = windows.map(({ id }) => id);
-  opened.filter((id) => !open.includes(id)).forEach((id) => listOfWindow.delete(id));
+  opened.filter((id) => !open.includes(id)).forEach((id) => loginOfWindow.delete(id));
+  return windows.some(({ id, url }) => url.startsWith(HOME) && !url.startsWith(PROGRAM) && loginOf(id) === undefined);
 }
 
-// An answer of the host with its body read to the end, or undefined when it brings no file: there is none (404), the host is in trouble (503), or
-// the body is empty. ! It fails when the body breaks off on the way: the headers say that all is well before that is known.
-async function wholeFile(answer) {
-  if (!answer.ok) {
-    return undefined;
-  }
-  const body = await answer.arrayBuffer();
-  const { status, statusText, headers } = answer;
-  return body.byteLength === 0 ? undefined : new Response(body, { status, statusText, headers });
+// Where the host is asked first: the newest login page, once all of it is here, else the one that the phone keeps.
+// ! Until 2026-12-27 a new page was given as soon as it came, and whatever was not empty stood for it: a part of the page, or the new page whose code
+// did not come. A white window opened, though the phone had a login page that works.
+// bringing: keepPublished() at work for this opening. Why it failed is told where it was started
+async function newestInTime(bringing, kept) {
+  let timer;
+  const isLate = new Promise((resolve) => { timer = setTimeout(resolve, LONGEST_WAIT_MS); });
+  const newest = await Promise.race([bringing.catch(() => undefined), isLate]);
+  clearTimeout(timer);
+  return newest ?? kept;
 }
 
-// The file of the host. kept: what the phone has in its place, for when no answer comes, or none that brings the whole file. undefined: the phone
-// has nothing, and the host's answer goes through as it is
-async function fromHost(request, kept) {
-  const asked = fetch(request);
-  return kept === undefined ? asked : await asked.then(wholeFile).catch(() => undefined) ?? kept;
+// A page that this phone does not have: the host's answer goes through as it is. When it is the page of the login page that the phone has, its files
+// come from there.
+async function pageOfHost(request, id, kept) {
+  const page = await fetch(request);
+  const isOfPhone = await hashOf(page.clone()) === kept.list[plainAddress(request.url)];
+  loginOfWindow.set(id, isOfPhone ? kept : FROM_HOST);
+  return page;
 }
 
-// A window of the login page opens: from the phone at once, when the login page is there whole.
-async function loginPage(request, windowId) {
+// A window of the login page opens: from the phone at once, when the login page is there whole and there was room for every new one.
+async function loginPage(request, windowId, bringing) {
   const address = plainAddress(request.url);
   const copies = await caches.open(LOGIN_COPY);
-  const list = await keptList(copies);
-  const page = await copies.match(underHash(address, list[address]));
-  const kept = page ?? await copies.match(address);
-  if (!windowId) {   // Safari before 16 does not name it: nobody could tell which login page its files belong to
-    return fromHost(request, kept);
+  const kept = { list: await keptList(copies), held: NOTHING };
+  const page = await copies.match(underHash(address, kept.list[address]));
+  const id = windowId || NAMELESS;
+  openingWindows.add(id);
+  loginOfWindow.set(id, kept);   // ! before it waits: its files stay as long
+  const isAtOnce = windowId && await copies.match(AT_ONCE_NOTE) !== undefined;
+  if (isAtOnce && page !== undefined) {
+    return page;
   }
-  openingWindows.add(windowId);
-  const isAtOnce = await copies.match(AT_ONCE_NOTE) !== undefined;
-  const opened = isAtOnce && page !== undefined ? page : await fromHost(request, kept);
-  const isNewer = opened !== kept && await hashOf(opened.clone()) !== list[address];
-  if (isNewer) {
-    listOfWindow.set(windowId, FROM_HOST);
-  } else if (opened === kept || isAtOnce) {
-    listOfWindow.set(windowId, list);
+  const hasNothing = kept.list[HOME] === undefined && await copies.match(address) === undefined;
+  const login = isAtOnce || hasNothing ? kept : await newestInTime(bringing, kept);
+  const opened = await fileIn(copies, login, address);
+  if (opened === undefined) {
+    return pageOfHost(request, id, kept);
   }
+  loginOfWindow.set(id, login);
   return opened;
+}
+
+// Opens a window anew at its own address, once. → whether it does
+// ! With a word before the #, or the browser would only move inside the page. The word tells, too, that it was done: in a browser that names a window
+// otherwise when it asks than when it opens it would go round for ever.
+async function openAnew(window) {
+  const address = new URL(window.url);
+  if (address.search !== '') {
+    return false;
+  }
+  address.search = 'again';
+  try {
+    await window.navigate(address.href);
+    return true;
+  } catch (error) {
+    console.error(error);   // e.g. an older Safari
+    return false;
+  }
+}
+
+// The windows that open anew → the promise whether they do: each asks for many files at once
+const openedAnew = new Map();
+
+// Is this file the same in every login page that this window may have been given? Its page came from the phone, where that opens its own at once and
+// has the page. ! When a new login page has come the one before it stands there too, until its windows are closed.
+async function isSameInAll(copies, window, address) {
+  const kept = (await copies.keys()).map(({ url }) => withoutQuery(url));
+  const isAtOnce = kept.includes(AT_ONCE_NOTE);
+  return isAtOnce && kept.includes(plainAddress(window.url)) && kept.filter((one) => one === address).length === 1;
+}
+
+// What a window asks for that this service worker does not know: a browser stops it when it likes, and which page it gave to which window is
+// forgotten. The file is the one of the phone. ! Code or colours of one login page with the page of another may open nothing, so where that could be
+// the window opens anew. It is still opening then, and nothing is typed there. A picture or a font does no harm.
+async function fileOfUnknown(copies, windowId, address) {
+  const file = await keptLoginFile(address);
+  const isHarmless = file === undefined || !/\.(?:css|js)$/.test(address);
+  const window = isHarmless ? undefined : await self.clients.get(windowId);
+  if (window === undefined || await isSameInAll(copies, window, address)) {
+    return file;
+  }
+  if (!openedAnew.has(windowId)) {
+    openedAnew.set(windowId, openAnew(window));
+  }
+  return await openedAnew.get(windowId) ? Response.error() : file;
 }
 
 // What a window of the login page asks for, and the pictures of the looks for a window of the program
 async function loginFile(request, windowId) {
   openingWindows.delete(windowId);
-  const list = listOfWindow.get(windowId);
-  if (list === FROM_HOST) {
+  const login = loginOf(windowId);
+  if (login === FROM_HOST) {
     return fetch(request);
   }
   const address = plainAddress(request.url);
   const copies = await caches.open(LOGIN_COPY);
-  return await copies.match(underHash(address, list?.[address])) ?? fromHost(request, await keptLoginFile(address));
+  const file = login === undefined ? await fileOfUnknown(copies, windowId, address) : await fileIn(copies, login, address);
+  return file ?? fetch(request);
 }
 
 // A file of the program, from one of its copies. copy: undefined on a new phone. The few that the program does not bring (the fonts) are open, and
@@ -319,19 +411,21 @@ async function fileFrom(copy, request) {
 }
 
 // A window of the program opens: from the newest copy, whose name goes into its address.
-async function programPage(request) {
+async function programPage(request, windowId) {
   const address = new URL(request.url);
   const newest = await newestCopy();
   if (newest !== undefined && copyInAddress(address) !== newest) {
     address.searchParams.set('copy', newest);
     return Response.redirect(address);
   }
+  openingPrograms.set(windowId, newest);
   return fileFrom(newest, request);
 }
 
 // Anything that an open window asks for, later too: e.g. the library that makes a PDF
 async function programFile(request, clientId) {
   const window = await self.clients.get(clientId);
+  openingPrograms.delete(clientId);
   const copy = window === undefined ? null : copyInAddress(window.url);
   return fileFrom(copy ?? await newestCopy(), request);
 }
@@ -382,9 +476,13 @@ self.addEventListener('fetch', (event) => {
     return;   // the database
   }
   const isProgram = request.url.startsWith(PROGRAM);
-  if (request.mode === 'navigate') {
-    event.respondWith(isProgram ? programPage(request) : loginPage(request, event.resultingClientId));
-    event.waitUntil(isProgram ? removeOldCopies() : orStay(() => inTurn(() => keepPublished(request.url))));
+  if (request.mode === 'navigate' && isProgram) {
+    event.respondWith(programPage(request, event.resultingClientId));
+    event.waitUntil(removeOldCopies());
+  } else if (request.mode === 'navigate') {
+    const bringing = inTurn(() => keepPublished(request.url));
+    event.respondWith(loginPage(request, event.resultingClientId, bringing));
+    event.waitUntil(orStay(() => bringing));
   } else {
     event.respondWith(isProgram ? programFile(request, event.clientId) : loginFile(request, event.clientId));
   }

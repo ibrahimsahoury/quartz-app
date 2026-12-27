@@ -107,14 +107,16 @@ button.card .cbody{width:100%}
 /* a permission's name has the room for its longest word on a small phone */
 @media (max-width:380px){.sheet.dform .pm .pm-ck{padding-inline:20px}}
 
-/* two buttons under a window share its width equally, as drawn: without this the padding of the first makes it wider */
-.sheet .sacts:not(:has(>:nth-child(3)))>*{flex-basis:calc(50% - 6px)}
+/* two buttons under a window share its width equally, as drawn: without this the padding of the first makes it wider.
+   ! That a button is alone or one of two is told by its place, and not with :has() on their row: a rule that looks into something with :has() and
+   ends in `*` or in a bare tag makes Chrome dress the whole page anew when anything comes, goes or gets the cursor (note 337, wide-rules.test.js) */
+.sheet .sacts>:is(:only-child,:first-child:where(:nth-last-child(2)),:last-child:where(:nth-child(2))){flex-basis:calc(50% - 6px)}
 
 /* on a phone the two numbers of an item's card stand as on the stock's card: with the drawing's 12 px their labels leave their boxes */
 @media (max-width:430px){.it-card .it-nums{gap:4px}.it-card .it-nb{padding-inline:2px}.it-card .it-nb small{font-size:10px;line-height:1.45}}
 
 /* three of them on a small phone are as wide as their words need */
-@media (max-width:380px){.sheet .sacts:has(>:nth-child(3))>*{flex-basis:auto}.sheet .sacts:has(>:nth-child(3)) .btn{padding-inline:8px}}
+@media (max-width:380px){.sheet .sacts>:not(:only-child,:first-child:where(:nth-last-child(2)),:last-child:where(:nth-child(2))){flex-basis:auto}.sheet .sacts:has(>:nth-child(3)) .btn{padding-inline:8px}}
 
 /* a window whose own button closes it has no bar of buttons */
 .nv-sheet .sacts:not(:has(*)){display:none}
@@ -225,6 +227,7 @@ button.card .cbody{width:100%}
 
 /* the reports: a number to look at first */
 .rp-strong{font-weight:700}
+.sr-sums span{text-wrap:balance}   /* the label of a sum in two lines: «(د.أ)» is not left alone in the second one */
 .pr-rep>.search{flex:0 0 auto}
 /* a report of many columns fits a narrow phone, and so does a statement: the columns closer together, and on the narrowest the letters smaller.
    The warehouse's is wider than any phone and moves sideways. */

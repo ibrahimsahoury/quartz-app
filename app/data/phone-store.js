@@ -81,7 +81,7 @@ export const changeOnPhone = (key, newValueOf, first) => change((place) => {
 
 // Puts a value where another window of the program may have put a newer one meanwhile: that is looked at and the value written in ONE transaction,
 // as above. isOlder(value, kept): is the value the older one? Then nothing is written. → the one that stands there in the end
-// e.g. await putUnlessOlder('deliveries.7', list, (one, other) => one.number < other.number)
+// e.g. await putUnlessOlder('asked', moment, isBeforeRestore)
 export async function putUnlessOlder(key, value, isOlder) {
   let standing = value;
   await change((place) => {
@@ -95,6 +95,19 @@ export async function putUnlessOlder(key, value, isOlder) {
     };
   });
   return standing;
+}
+
+// Changes what belongs together, by all that stands there: read, looked at and written in ONE transaction, as above. work(place, values): values:
+// what is kept under these keys, in their order, undefined where nothing is; place.put(value, key) and place.delete(key) change it. → what work() gave
+// e.g. await changeTogether(['deliveries.7', 'asked'], (place, [list, asked]) => { … })
+export async function changeTogether(keys, work) {
+  let result;
+  await change((place) => {
+    const readings = keys.map((key) => place.get(key));
+    // ! the phone answers them in the order in which they were asked: with the last one all are there
+    readings.at(-1).onsuccess = () => { result = work(place, readings.map((reading) => reading.result)); };
+  });
+  return result;
 }
 
 // For what he does not need now: the work goes on when the phone can't do it. → what came of it, or undefined: the phone could not

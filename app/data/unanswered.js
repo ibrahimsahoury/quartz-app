@@ -6,6 +6,8 @@
 //
 //  ! When he sends something else of the same kind, e.g. the same cheque photographed again, nobody can tell whether it is the same thing.
 //    So the database says first what became of the one before it, and he reads that it was saved: settle().
+//  ! «Not saved» is true of the copy that stands there when it is asked. Another one may be brought back after that, one that holds the sending. So it
+//    stays written down, as closed, until the database has taken the next one like it: it takes nothing of before a restore, so none came between.
 //  ! Two may use one phone, and the list is the phone's. Each sending says whose it is, and nobody's work looks at another one's: the
 //    database's question would close a sending of the other one that has not arrived yet, in the asker's name (public.what_became_of),
 //    and the other one's draft could never be saved after that.
@@ -76,7 +78,8 @@ const markOf = (name, { request_id: _id, ...values }) => hashOf([name, values]);
 // whose(): the id of the employee whose window this is (session.js), or null when that is not known (then every sending counts as his, as it
 //   did before the list knew whose they are)
 export function createUnanswered(storage, now = Date.now, whose = () => null) {
-  // [{ name, mark, requestId, sentAt, by }], everybody's. by: whose sending it is; one of the program before this says nothing
+  // [{ name, mark, requestId, sentAt, by, isClosed }], everybody's. by: whose sending it is; one of the program before this says nothing ·
+  // isClosed: the database said that it was not saved, and that closed its request: nothing goes with that id any more
   const readList = () => JSON.parse(storage.getItem(LIST_KEY) ?? '[]').filter(({ sentAt }) => now() - sentAt < FORGET_MS);
   const writeWithout = (requestIds, more = []) =>
     storage.setItem(LIST_KEY, JSON.stringify([...readList().filter((sent) => !requestIds.includes(sent.requestId)), ...more]));
@@ -84,12 +87,14 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
   // Only a sending that is known to be somebody else's is not his
   const isHis = (sent, me) => me === null || sent.by === undefined || sent.by === null || sent.by === me;
   const readHis = () => readList().filter((sent) => isHis(sent, whose()));
+  // Those of his that were asked about and not saved: settle() asks about all of them again before each sending like them
+  const closedOf = (name) => readHis().filter((sent) => sent.name === name && sent.isClosed).map((sent) => sent.requestId);
 
   return {
     // → { mark, requestId }: the id to send it with, which is an old one when it was sent before without an answer
     async identify(name, values) {
       const mark = await markOf(name, values);
-      const sameOne = readHis().find((sent) => sent.mark === mark && isYoung(sent.sentAt, SAME_MS, now()));
+      const sameOne = readHis().find((sent) => sent.mark === mark && !sent.isClosed && isYoung(sent.sentAt, SAME_MS, now()));
       return { mark, requestId: sameOne?.requestId ?? values.request_id };
     },
 
@@ -99,9 +104,10 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
       const others = NAMES[name] === undefined ? [] : readHis().filter((sent) => sent.name === name && sent.requestId !== requestId);
       const known = [];
       for (const other of others) {
-        known.push({ requestId: other.requestId, ...await fateOf(other.requestId, askWhatBecameOf) });
+        known.push({ other, ...await fateOf(other.requestId, askWhatBecameOf) });
       }
-      writeWithout(known.filter(({ was }) => was !== 'unknown').map((other) => other.requestId));
+      const closed = known.filter(({ was }) => was === 'nothing').map(({ other }) => ({ ...other, isClosed: true }));
+      writeWithout(known.filter(({ was }) => was !== 'unknown').map(({ other }) => other.requestId), closed);
       return known.filter(({ was }) => was === 'saved').map(({ answer }) => NAMES[name](answer));
     },
 
@@ -132,7 +138,7 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
         if (!isRightAnswer(name, answer)) {
           throw noAnswer(answer);
         }
-        writeWithout([requestId]);
+        writeWithout([requestId, ...closedOf(name)]);
         return answer;
       } catch (error) {
         const isOfThisTryAlone = isSentBefore && error.reason === BEFORE_RESTORE;

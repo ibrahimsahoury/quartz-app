@@ -48,6 +48,10 @@ export const BEFORE_RESTORE = 'QZ003';
 // The same sentence, for where the program knows it without that refusal: a delivery that was saved before the restore (delivery-outbox.js)
 export const BEFORE_RESTORE_TEXT = 'استُرجعت نسخة احتياطية أو مُسحت البيانات بعد فتح هذه الصفحة. أغلق النافذة إن كانت مفتوحة، ثم راجع الصفحة وأعد العمل.';
 const OWN_CODES = [SAVED_BEFORE, SENT_OUT, DONE_BEFORE, BEFORE_RESTORE];
+// The codes under which the database's functions refuse in words for him (refusal-words.test.js reads every `raise` in supabase/migrations).
+// Nobody else fails with the first ones: P0001 is a `raise exception` that names no code. ! PostgreSQL itself fails with the shared ones too.
+const CODES_OF_WORDS = ['P0001', ...OWN_CODES];
+const SHARED_CODES   = ['42501', '22023', 'P0002'];
 // The database gave it up, because it took longer than it gives anything (statement_timeout). Nothing of it was saved.
 const OUT_OF_TIME = '57014';
 // Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
@@ -196,7 +200,18 @@ function troubleOf({ code, statusCode }, status) {
   return status >= BREAKDOWN || Number(statusCode) >= BREAKDOWN ? IN_TROUBLE : UNCLEAR;
 }
 
-// The refusals are written in Arabic, for the employee. Anything else is technical and is not shown: he reads unknownText.
+// Did a function of the database write this for the employee? Its code says so, and that it is written in Arabic. ! An Arabic letter alone proves
+// nothing: a technical failure may hold the name of a person, a file or a column, or a number as he typed it, e.g. invalid input syntax for type
+// numeric: "٣". Nor does the status speak against it: the gate answers 500 to every P0002.
+// Under a shared code PostgreSQL's own sentence begins in English, whatever name stands in it, and none of the functions' does.
+export function isWrittenForPeople({ code, message }) {
+  if (SHARED_CODES.includes(code)) {
+    return /^[\u0600-\u06FF]/.test(message);
+  }
+  return CODES_OF_WORDS.includes(code) && /[\u0600-\u06FF]/.test(message);
+}
+
+// What is not written for him is technical and is not shown: he reads unknownText, or the program's own words for its code.
 export function readableError(error, status, unknownText = BUG_TEXT) {
   if (isOfOtherIn(error)) {
     return otherIn();
@@ -208,8 +223,7 @@ export function readableError(error, status, unknownText = BUG_TEXT) {
   if (isNoAnswer(status)) {
     return new ActionError(NO_ANSWER_TEXT, true);
   }
-  const isWrittenForPeople = /[\u0600-\u06FF]/.test(error.message);
-  if (isWrittenForPeople) {
+  if (isWrittenForPeople(error)) {
     return new ActionError(error.message, false, OWN_CODES.includes(error.code) ? error.code : '');
   }
   const known = isChosenGone(error) ? CHOSEN_GONE : REASONS[error.code];
@@ -261,11 +275,14 @@ export function databaseError(error, status) {
 // What Storage itself says no to, by the number in its answer's body (the answer's own status does not tell its reasons apart): a name or a kind that
 // it does not take, not allowed, no such place, too large. It would say the same the next time.
 const STORAGE_REFUSALS = ['400', '403', '404', '413', '415', '422'];
+// Its answer itself has the status 400 then. ! When the body has no number the library puts the answer's own status in its place: a 403 or a 404 of the
+// answer is the word of something on the way, and says nothing about the photo. Too large (413) is too large whoever says it.
+const STATUSES_OF_ITS_NO = [400, 413];
 
 // The same, for a photo that did not reach Storage. ! After any other failure (500, too many at once) the same photo may go in a minute later.
 export function photoError(error) {
   const told = readableError(error, error.status ?? 0);   // without a status nothing whole arrived: it was cut on its way
-  const isItsNo = !told.isOffline && STORAGE_REFUSALS.includes(String(error.statusCode));
+  const isItsNo = !told.isOffline && STATUSES_OF_ITS_NO.includes(error.status) && STORAGE_REFUSALS.includes(String(error.statusCode));
   return isItsNo ? databaseRefusal(told.message, told.reason) : told;
 }
 

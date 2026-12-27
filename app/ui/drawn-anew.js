@@ -168,9 +168,13 @@ export function giveKeyboard(give) {
   }
 }
 
-// button: «حسناً» of a notice that comes up. → a function for when he has read it
+// button: «حسناً» of a notice that comes up. → a function for when he has read it: whatever had the keyboard in an open window has it again, e.g. the
+// ready answer of a question, and on a page the button like the one that had it. ! Never a box: a phone would open its letters over the page.
 export function keepKeyboardOn(button) {
-  afterNotice = rememberKeyboard();   // ! never a box: a phone would open its letters over the page
+  const before = document.activeElement;
+  const isInWindow = before?.matches?.('#modal-root :not(input, select, textarea)') === true;
+  const giveToButton = rememberKeyboard();
+  afterNotice = () => (isInWindow && document.contains(before) ? before.focus({ preventScroll: true }) : giveToButton());
   button.focus();
   return () => {
     const give = afterNotice;

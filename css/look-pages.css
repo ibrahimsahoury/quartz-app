@@ -197,8 +197,8 @@
 .ac-lrow{padding:10px;border-radius:10px;background:var(--surface-2)}
 .ac-lrow span{font-size:14px;color:inherit}
 .ac-lrow b{font:700 18px/23px var(--f-num)}
-.ac-lrow:has(b.bad) span{color:var(--bad)}
-.ac-lrow:has(b.ok) span{color:var(--ok)}
+.ac-lrow span:has(+b.bad){color:var(--bad)}
+.ac-lrow span:has(+b.ok){color:var(--ok)}
 .ac-adv{padding:12px;gap:0;border-color:var(--edge-line);border-radius:10px;background:var(--surface-2);line-height:23px}
 .ac-advt{flex-direction:column;align-items:flex-start;gap:0}
 .ac-adv .small{font-size:14px}

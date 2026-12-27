@@ -20,6 +20,7 @@ import { restAfterTap, restAsNew } from './double-tap.js';
 import { giveKeyboard, keepKeyboardOn, rememberUnderWindow } from './drawn-anew.js';
 import { isContentChanged, rememberContent } from './form-content.js';
 import { html, wholeNumbers } from './html.js';
+import { letTopWork } from './on-top.js';
 import { buttonText, picture, togglePin } from './parts.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -41,21 +42,13 @@ function shake(element) {
   shaking.set(element, setTimeout(() => element.classList.remove('nudge'), SHAKE_MS));
 }
 
-// Of the windows only the one on top takes a tap and the keyboard.
-function letTopWork(windows) {
-  windows.forEach((layer, index) => { layer.inert = index < windows.length - 1; });
-}
-
-// Only the window on top is worked with: what is under it takes neither a tap nor the keyboard.
+// A window came or went: only the one on top is worked with. When none is left the document hears that.
 function holdWhatIsUnder(root) {
-  const windows = [...root.children];
-  for (const part of document.querySelectorAll('.app, .tabbar')) {
-    part.inert = windows.length > 0;
-  }
-  letTopWork(windows);
-  document.body.classList.toggle('locked', windows.length > 0);
+  const isAnyOpen = root.children.length > 0;
+  letTopWork();
+  document.body.classList.toggle('locked', isAnyOpen);
   restAfterTap();
-  if (windows.length === 0) {
+  if (!isAnyOpen) {
     document.dispatchEvent(new Event(CLOSED));
   }
 }
@@ -469,7 +462,7 @@ function showNotice(text, look, mark) {
 export function leaveOnlyNews() {
   const root = document.getElementById('modal-root');
   root.replaceChildren(...root.querySelectorAll(`.${NEWS}`));
-  letTopWork([...root.children]);
+  letTopWork();
   giveKeyboard(() => root.lastElementChild?.querySelector('.sacts button')?.focus());
   document.querySelectorAll('.app, .tabbar').forEach((part) => { part.hidden = true; });
   return allRead;
@@ -484,10 +477,12 @@ function drawNotice(text, look, mark) {
   restAsNew();
   const button = root.querySelector('button');
   const letKeyboardGo = keepKeyboardOn(button);
+  letTopWork();   // ! after that line: what is held loses the keyboard, and nobody would know any more who had it
   return new Promise((wasRead) => {
     button.addEventListener('click', () => {
       root.replaceChildren();
       root.classList.remove('qn-block');
+      letTopWork();   // ! before the next line: what is held takes no keyboard
       letKeyboardGo();
       restAfterTap();
       wasRead();

@@ -41,6 +41,7 @@
  "app/ui/html.js",
  "app/ui/icons.js",
  "app/ui/install.js",
+ "app/ui/on-top.js",
  "app/ui/opened-page.js",
  "app/ui/page-moves.js",
  "app/ui/pages.js",
