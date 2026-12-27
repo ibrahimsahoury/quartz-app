@@ -3,7 +3,7 @@
 //  The few long works are waited for longer, and whoever waits is told that the server is silent (app/ui/windows.js).
 //  ! And what Supabase's library would take for a yes, although it is a failure, reaches it as a failure (withoutFalseYes).
 // ══════════════════════════════════════════════════════════════════════
-const LONGEST_SILENCE_MS = 20_000;
+export const LONGEST_SILENCE_MS = 20_000;
 
 // Here nothing arrives until the whole work is done: a photo on its way up, a photo being read, a whole year being copied.
 const LONG_WORKS = [
@@ -36,11 +36,17 @@ async function withoutFalseYes(answer) {
 }
 
 // The same as fetch(), but it fails after so long without a sign of life. An answer that still arrives, however slowly, is waited for.
+// options.signal: whoever asks may cut it before that, also in the middle of the answer
 export async function patientFetch(address, options) {
   const isLongWork = LONG_WORKS.some((path) => String(address).includes(path));
   const giveUp = new AbortController();
+  const asker = options?.signal;
   let alarm;
   const stop = () => giveUp.abort();
+  const endWatch = () => {
+    clearTimeout(alarm);
+    asker?.removeEventListener('abort', stop);
+  };
   const tellAndGoOn = () => {
     silenceListeners.forEach((tell) => tell());
     alarm = setTimeout(stop, LONGEST_WORK_MS - LONGEST_SILENCE_MS);
@@ -50,15 +56,20 @@ export async function patientFetch(address, options) {
     alarm = setTimeout(isLongWork ? tellAndGoOn : stop, LONGEST_SILENCE_MS);
   };
 
+  asker?.addEventListener('abort', stop);
+  if (asker?.aborted) {
+    stop();
+  }
   waitAgain();
-  const answer = await fetch(address, { ...options, signal: giveUp.signal }).finally(() => clearTimeout(alarm));
+  const answer = await fetch(address, { ...options, signal: giveUp.signal }).catch((error) => { endWatch(); throw error; });
   if (answer.body === null || answer.status === NO_CONTENT) {
+    endWatch();
     return withoutFalseYes(answer);
   }
   waitAgain();
   const { readable, writable } = new TransformStream({ transform: (piece, reader) => { waitAgain(); reader.enqueue(piece); } });
   // However the answer ends, whole or broken off, nobody waits for it any more. Its failure reaches whoever reads it, so it is not told here.
-  answer.body.pipeTo(writable).catch(() => {}).finally(() => clearTimeout(alarm));
+  answer.body.pipeTo(writable).catch(() => {}).finally(endWatch);
   return withoutFalseYes(new Response(readable, answer));   // with the same status and headers
 }
 

@@ -22,16 +22,22 @@
 //    A timer only ends a wait, or asks ONCE more for a step that no landing followed within a second (STEP_LANDS_WITHIN_MS): where a
 //    phone drops the step off its own entry without a word, he goes on standing on that entry, and his first back press only moves
 //    him onto the page's entry under it, which shows the same page.
-//    While the step off is under way (a few milliseconds) there is ONE landing that everybody waits for:
+//    While a step of the program is under way with no window open (a few milliseconds) he is on his way HOME, onto the page's own entry,
+//    and there is ONE arrival that everybody waits for:
 //      a second "no window is left" in a row     → the same step, never a second one (two steps left the page he saved on);
-//      pages.goTo right after a close            → the page is shown where the step lands (ui/pages.js);
-//      a window that opens meanwhile             → the program's own entry goes on top again at the landing.
-//    And a step that lands on the program's own entry when no window stands any more (the program closed it while its answer to
-//    his back press was under way) steps off it in the same way.
+//      pages.goTo right after a close            → the page is shown where he arrives (ui/page-moves.js);
+//      a window that opens meanwhile             → the program's own entry goes on top again when he has arrived;
+//      an address from outside that lands first  → it is no arrival, and its page opens after it, unless he chose something newer.
+//    He arrives at the entry with the page's NUMBER, and nowhere else. ! Until 2026-12-26 the first landing was taken for the program's
+//    step: a notification pressed as the window closed was lost, or its address stood over the page before. Both engines bring him home
+//    past the entry that came in between (measured: a step goes where it was aimed when it was asked for); a phone that takes the step
+//    from there needs one more, and one that dropped it for the notification is asked again when the step's second is over.
+//    So a window that is closed while the program answers a landing under it (the step toward the page's entry) waits for that step too.
 //  ! Whoever puts something in the PLACE of the page he stands on (another document after a stop, after «تحديث», after signing in;
-//    another page: pages.goInstead) awaits leaveOwnEntry() first: it is that same landing, or a step of its own when a window still
+//    another page: pages.goInstead) awaits leaveOwnEntry() first: it is that same arrival, or a step of its own when a window still
 //    stands. Only then it replaces: a step that is under way would call a leaving off, and what comes takes the place of the entry that
 //    the program was opened on, so the back button neither loads the left page once more nor comes back to a form that was saved.
+//    An address that waited under the window is dropped then: in the iPhone's engine a move to it, too, calls the leaving off (measured).
 //    A document that starts on the program's own entry (a reload under a window) steps off it the same way.
 //  ! Two limits that no page can lift (docs/decisions.md). Chrome on Android lets its back button skip the entry that a page stood on when
 //    it added one without his touching THAT page: the program's own entry holds the back button only where he touched the page since he
@@ -50,7 +56,7 @@
 //    1. WHAT AN ENTRY SAYS
 //    2. WHERE HE STANDS
 //    3. THE PROGRAM'S OWN MOVES
-//    4. THE STEP OFF THE PROGRAM'S OWN ENTRY
+//    4. THE WAY HOME
 //    5. FOLLOWING THE ADDRESS
 // ══════════════════════════════════════════════════════════════════════
 import { isWindowOpen, shakeTopWindow, whenWindowOpens, whenWindowsClose } from './windows.js';
@@ -95,9 +101,11 @@ let standAt = 0;                     // the number of the entry he stands on: re
 let pageAt = 0;                      // the number of the entry he must stand on: the page's, or the program's own on top of it
 let lengthBefore = 0;                // history.length at the last landing: when it changed, the entry he came onto is new for sure
 let isMoving = false;                // the program's own move is under way: its `popstate` fires inside the assignment of the address
-let landing = null;                  // while the program's own step off its entry is under way: the promise of its landing; else null
-let isReplacing = false;             // the step was asked for by whoever replaces the page: no entry of the program's own goes on top again
-let afterOwnStep = () => {};         // followAddress() says what it does when that step has landed
+let landing = null;                  // while he is on his way home (section 4): the promise of his arrival; else null
+let isReplacing = false;             // whoever replaces the page waits for it: no entry of the program's own goes on top again
+let afterOwnStep = () => {};         // followAddress() says what it does when he has arrived
+let wanted = null;                   // the address that waits for the last window to close, or for his arrival
+let wantedOver = null;               // the page that stood there when it began to wait
 
 // → what a plain entry of this document says: its number in this document's range
 const numbered = (at) => ({ [AT]: at, [RANGE]: range });
@@ -105,8 +113,11 @@ const numbered = (at) => ({ [AT]: at, [RANGE]: range });
 // Does the entry he stands on carry a number of this document's range?
 const isNumberedHere = () => history.state?.[RANGE] === range && Number.isInteger(history.state?.[AT]);
 
-// → the promise of the landing while the program steps off its own entry, else null. pages.goTo waits for it.
+// → the promise of his arrival while he is on his way home, else null
 export const ownStepLanding = () => landing;
+
+// Does he stand where he must, with no step of the program under way? pages.goTo and pages.goInstead wait for that.
+export const isSettled = () => landing === null && standAt === pageAt;
 
 // ──────────────────────────────────────────────────────────────────────
 //  3. THE PROGRAM'S OWN MOVES
@@ -134,43 +145,83 @@ export function takeOwnEntry(address) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  4. THE STEP OFF THE PROGRAM'S OWN ENTRY
+//  4. THE WAY HOME
 // ──────────────────────────────────────────────────────────────────────
-// The program's one step off its own entry, back onto the entry it was opened on. → a promise, kept when it has landed:
-// at once when he does not stand on the program's own entry; the SAME promise for everybody while the step is under way.
-// ! The wait has an end: a step that the browser calls off (he pressed something in the same moment) must not hold anybody for ever.
-function stepOffOwnEntry() {
+let endPromise = () => {};   // keeps the promise of his arrival
+let steppedFrom = null;      // the number he stood on when the program asked for its last step home; null: it asked for none yet
+let waiting = null;          // the timer of the step that is under way
+
+// Is he on an entry that comes with a window: the program's own, or the same after its window?
+const isOnWindowsEntry = () => isOnOwnEntry() || history.state?.[LEFT] === true;
+
+// Does he stand behind the page's own entry, so that a step BACK brings him nearer to it?
+const isBehindPage = () => isOnWindowsEntry() || standAt > pageAt;
+
+// The page's own entry is home. → a promise, kept when he has arrived there: at once when he stands there; the SAME promise for everybody
+// while he is on his way.
+export function comeHome() {
   if (landing !== null) {
     return landing;
   }
-  if (!isOnOwnEntry()) {
+  if (isSettled() && !isOnOwnEntry()) {
     return Promise.resolve();
   }
-  let hasLanded = false;
-  const whenLanded = new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(waiting);
-      window.removeEventListener('popstate', finish);
-      hasLanded = true;
-      landing = null;
-      resolve();        // ! first: whatever fails after this must not hold those who wait for the landing (a page after a save, signing out)
-      afterOwnStep();   // it runs before any of them goes on: they go on when this turn has ended
-    };
-    const waiting = setTimeout(finish, STEP_LANDS_WITHIN_MS);
-    window.addEventListener('popstate', finish);
-    // The entry that is left ahead keeps its number and says that it was left: his forward button onto it is stepped back at once.
-    history.replaceState({ [AT]: history.state[AT], [RANGE]: history.state[RANGE], [LEFT]: true }, '');
-    history.back();
-  });
-  landing = hasLanded ? null : whenLanded;
-  return whenLanded;
+  const arrival = new Promise((resolve) => { endPromise = resolve; });
+  landing = arrival;
+  steppedFrom = null;
+  if (isOnWindowsEntry()) {
+    stepHome();
+  } else {
+    waitForLanding();   // the program's step toward the page's entry was asked for under the window
+  }
+  return arrival;
+}
+
+// ONE step back. ! Never while an earlier one may be under way: two would lead out of the program.
+// The entry of a window that is left ahead keeps its number and says that it was left: his forward button onto it is stepped back at once.
+function stepHome() {
+  steppedFrom = standAt;
+  waitForLanding();   // ! first: a browser may refuse what follows (an iPhone does after many changes in a row), and the wait must end then too
+  if (isOnWindowsEntry()) {
+    history.replaceState({ ...numbered(standAt), [LEFT]: true }, '');
+    pageAt = standAt - 1;
+  }
+  history.back();
+}
+
+// ! The wait has an end: a step that the browser calls off (he pressed something in the same moment) must not hold anybody for ever.
+function waitForLanding() {
+  clearTimeout(waiting);
+  waiting = setTimeout(whenNoneLanded, STEP_LANDS_WITHIN_MS);
+}
+
+// The step was dropped. Where something else landed since it was asked for, it is asked for again, from there; else he stays where he stands.
+function whenNoneLanded() {
+  if (isBehindPage() && standAt !== steppedFrom) {
+    stepHome();
+  } else {
+    arrive();
+  }
+}
+
+// He is home, or where the phone left him: whoever waits for his arrival goes on.
+function arrive() {
+  clearTimeout(waiting);
+  landing = null;
+  endPromise();     // ! first: whatever fails after this must not hold those who wait for the landing (a page after a save, signing out)
+  afterOwnStep();   // it runs before any of them goes on: they go on when this turn has ended
 }
 
 // For whoever puts another document or another page in the place of the page he stands on, BEFORE that (the header says why).
 // → a promise, kept when he stands off the program's own entry.
-export function leaveOwnEntry() {
+export async function leaveOwnEntry() {
   isReplacing = true;
-  return stepOffOwnEntry().then(() => { isReplacing = false; });
+  wanted = null;
+  try {
+    await comeHome();
+  } finally {
+    isReplacing = false;
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -178,8 +229,6 @@ export function leaveOwnEntry() {
 // ──────────────────────────────────────────────────────────────────────
 // pages: of ui/pages.js. shownAddress(): the address of the page that stands on the screen. openAddress(): the one in the address bar.
 export function followAddress({ pages, shownAddress, openAddress }) {
-  let wanted = null;        // the address that waits for the last window to close
-  let wantedOver = null;    // the page that stood under the window when it began to wait
   let askingAgain = null;   // the timer of the one look-again after a step toward the page's entry
 
   // The entry he stands on begins a range of its own: nothing is known of what lies around it. address: the one it takes, if another.
@@ -203,9 +252,9 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     lengthBefore = history.length;
   }
 
-  // The address under an open window waits for the last window to close.
+  // The address under an open window waits for the last window to close, and one that lands while he is on his way home for his arrival.
   function keepWaiting(address) {
-    if (address !== shownAddress()) {
+    if (address !== shownAddress() && !isReplacing) {
       wanted = address;
       wantedOver = shownAddress();
     }
@@ -231,10 +280,8 @@ export function followAddress({ pages, shownAddress, openAddress }) {
   // He landed on an entry of this document's range. before: the number he stood on until now.
   function onNumberedEntry(before) {
     if (!isWindowOpen()) {
-      if (history.state[LEFT] === true) {
-        history.go(-1);   // the program's own entry after its window: nobody stands on it
-      } else if (isOnOwnEntry()) {
-        stepOffOwnEntry();   // the program closed the window while its answer to his back press was under way
+      if (isOnWindowsEntry()) {
+        goHome();   // nobody stands on it without its window
       } else {
         pageAt = standAt;
         if (openAddress() !== shownAddress()) {
@@ -288,11 +335,36 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     stepToPage();
   }
 
+  // He landed on his way home.
+  function onWayHome() {
+    const before = standAt;
+    if (isNumberedHere()) {
+      standAt = history.state[AT];
+    } else if (history.state === null) {
+      standAt = before + 1;   // it was made from outside just now, right behind the one he stood on
+      history.replaceState(numbered(standAt), '');
+    } else {
+      standAt = pageAt;   // it says something, but no number of this range: an older entry of the program, and he stays there
+    }
+    if (!isBehindPage()) {
+      arrive();
+    } else if (standAt < before || isOnWindowsEntry()) {
+      stepHome();   // that was the program's step, and one more is owed
+    } else {
+      keepWaiting(openAddress());   // an address from outside, or his forward button: the program's step has not landed yet
+      waitForLanding();
+    }
+  }
+
   // He came onto an entry: by a step, or because one was made from outside. Where he stands is read here, at `popstate`: both engines
   // fire it at every kind of landing, and with two close steps both `hashchange` come after both `popstate` and would read the last state.
   function onLanding() {
-    if (isMoving || landing !== null) {
-      return;   // the program's own move numbers its entry itself; its own step off its entry is answered by afterOwnStep
+    if (isMoving) {
+      return;   // the program's own move numbers its entry itself
+    }
+    if (landing !== null) {
+      onWayHome();
+      return;
     }
     clearTimeout(askingAgain);
     askingAgain = null;
@@ -307,17 +379,21 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     }
   }
 
-  // The program's own step off its entry has landed: he stands on the entry that the program was opened on.
+  // He has arrived: he stands on the page's own entry, or where the phone left him.
   afterOwnStep = () => {
     if (isNumberedHere()) {
-      standAt = history.state[AT];
       pageAt = standAt;
     } else {
-      beginRange();   // the step was called off, or the entry under the program's own one is of the version before
+      beginRange();   // an entry of the version before
     }
     lengthBefore = history.length;
-    if (!isReplacing && isWindowOpen()) {
-      coverFirstEntry();   // a window came while the step was under way
+    if (isReplacing) {
+      return;
+    }
+    if (isWindowOpen()) {
+      coverFirstEntry();   // a window came while he was on his way
+    } else if (openAddress() !== shownAddress()) {
+      pages.follow();
     }
   };
 
@@ -329,8 +405,8 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     return shownAddress() === wantedOver ? address : null;
   }
 
-  // The last window is closed and the program stands off its own entry: the page that waited under the window opens. After a tick: a
-  // screen that closes its windows and goes on to its own page moves first. Told twice in a row, the second time finds nothing that waits.
+  // The last window is closed and he has arrived: the page that waited opens. After a tick: a screen that closes its windows and goes on to
+  // its own page moves first. Told twice in a row, the second time finds nothing that waits.
   function afterWindows() {
     if (isWindowOpen()) {
       return;   // another window came meanwhile
@@ -341,12 +417,18 @@ export function followAddress({ pages, shownAddress, openAddress }) {
     }
   }
 
+  // No window is left: he comes home, and then the page that waited opens.
+  const goHome = () => comeHome().then(() => setTimeout(afterWindows, 0));
+
   // The document's own entry at its start: on the program's own entry (a reload under a window) it steps off; on an entry that has a
   // number (a reload, «تحديث», the forward button into the program) it goes on counting from it; any other begins a range.
   function startOnEntry() {
+    wanted = null;   // nothing waits for a document that has just come
     if (isOnOwnEntry()) {
       range = history.state[RANGE] ?? newRange();
-      stepOffOwnEntry();
+      standAt = history.state[AT] ?? 1;   // the version before wrote none
+      pageAt = standAt;
+      goHome();
     } else if (Number.isInteger(history.state?.[AT]) && history.state[RANGE] !== undefined) {
       range = history.state[RANGE];
       standAt = history.state[AT];
@@ -381,7 +463,7 @@ export function followAddress({ pages, shownAddress, openAddress }) {
   document.addEventListener('click', onLinkPressed);
   whenWindowOpens(coverFirstEntry);
   // ! The step is asked for in the very turn of his press on the window's button, never by a timer (the header says why).
-  whenWindowsClose(() => stepOffOwnEntry().then(() => setTimeout(afterWindows, 0)));
+  whenWindowsClose(goHome);
   startOnEntry();
 }
 

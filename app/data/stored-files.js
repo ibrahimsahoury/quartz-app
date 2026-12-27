@@ -20,9 +20,20 @@ const PHOTO_ENDINGS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': '
 // (null, a number), it throws the browser's own error instead of handing it on. Such an error has no status.
 const fromStorage = (asked) => asked.catch((error) => ({ data: null, error }));
 
+// The store of the photos, for one sending. signal: cuts it. ! The library takes none for a photo that is sent, so its request itself is given it
+function photoStore(supabase, signal) {
+  const store = supabase.storage.from('photos');   // made anew each time: no other sending is cut with this one
+  if (signal !== undefined) {
+    const { fetch: ask } = store;
+    store.fetch = (address, options) => ask(address, { ...options, signal });
+  }
+  return store;
+}
+
 // Sends a photo to its path. ! Nothing is ever replaced there: one that lies there already is the same photo.
-export async function putPhoto(supabase, path, blob) {
-  const { data, error } = await fromStorage(supabase.storage.from('photos').upload(path, blob, { contentType: blob.type }));
+// signal: cuts it on its way, when nobody waits for it any more. Then nobody knows whether it came.
+export async function putPhoto(supabase, path, blob, signal) {
+  const { data, error } = await fromStorage(photoStore(supabase, signal).upload(path, blob, { contentType: blob.type }));
   const isAlreadyThere = error !== null && String(error.statusCode) === '409';
   if (isAlreadyThere) {
     return;
@@ -98,10 +109,30 @@ async function isNotThere(answer) {
   return isObject(told) && String(told.statusCode) === NOT_THERE;
 }
 
+const BAD_REQUEST = 400;
+const NO_SUCH_KEY = 'NoSuchKey';   // the same in one word, in the answers of a newer Storage
+
+// The same, of an error that the library made of the answer. ! Under another status its number proves nothing: when the body has none, as in a page of
+// the network, the library puts the answer's own status in its place.
+const saysNotThere = ({ status, statusCode, code }) => (status === BAD_REQUEST && String(statusCode) === NOT_THERE) || code === NO_SUCH_KEY;
+
+// The address of one photo that got none among the others: an answer for many may lack one that is there. Asked about it alone, the store says
+// whether it has it. → its address, or null: the store itself says that it has no such photo
+export async function addressOfPhoto(supabase, path) {
+  const { data, error } = await fromStorage(supabase.storage.from('photos').createSignedUrl(path, PHOTO_ADDRESS_SECONDS));
+  if (error && saysNotThere(error)) {
+    return null;
+  }
+  if (error) {
+    throw readableError(error, error.status ?? 0);
+  }
+  return data.signedUrl;
+}
+
 // The bytes of one photo. address: of photoAddresses(), so the browser needs one request for it and not two. Not kept by the browser: a
-// thousand of them would push everything else out of its place. → a Uint8Array, or null: the store has no such photo
-export async function readPhoto(address) {
-  const answer = await patientFetch(address, { cache: 'no-store' }).catch((error) => { throw readableError(error, 0); });
+// thousand of them would push everything else out of its place. signal: cuts it on its way. → a Uint8Array, or null: the store has no such photo
+export async function readPhoto(address, signal) {
+  const answer = await patientFetch(address, { cache: 'no-store', signal }).catch((error) => { throw readableError(error, 0); });
   if (answer.ok) {
     const bytes = await answer.arrayBuffer().catch((error) => { throw readableError(error, 0); });   // it was cut on its way
     return new Uint8Array(bytes);

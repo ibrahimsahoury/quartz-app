@@ -17,7 +17,8 @@
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
 //    connection.saveRow(table, row): with the id and the version of the one that he changes · deleteRow(table, { id, version })
 //    connection.runAction(name, values)
-//    connection.uploadPhoto(folder, blob) · photoAddresses(paths) · for a copy of all photos: listPhotos(folder) · readPhoto(address) · putPhoto(path, blob)
+//    connection.uploadPhoto(folder, blob) · photoAddresses(paths) · for a copy of all photos: listPhotos(folder) · addressOfPhoto(path)
+//      · readPhoto(address, signal) · putPhoto(path, blob, signal); signal: cuts it on its way
 //    connection.whatBecameOf(name, requestId): of one sending that got no answer → { was, name } (unanswered.js, askAbout)
 //  Every failure is an ActionError whose message can be shown to the employee as it is (errors.js).
 //  ! What was asked for a session that is gone meanwhile ends without a word, but what a save answered (own-session.js). A page's
@@ -31,13 +32,14 @@
 // ══════════════════════════════════════════════════════════════════════
 import { createDoneOnce, isChange } from './done-once.js';
 import {
-  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, functionError, GONE_TEXT, isObject, noAnswer, readAnswer, readSomething, REASONS,
+  ActionError, CHANGED_TEXT, databaseRefusal, earlierSaved, functionError, GONE_TEXT, isObject, noAnswer, ofReading, readAnswer,
+  readSomething, REASONS,
 } from './errors.js';
 import { createOwnSession } from './own-session.js';
-import { actionQuestion, countQuestion, rowsQuestion } from './questions.js';
+import { actionQuestion, countQuestion, READING, rowsQuestion } from './questions.js';
 import { askDatabase, countRows, NO_SUCH_FUNCTION, readMoment, readRows, readRowsOf, readTogether } from './reading.js';
 import { forgetLock, isHisPin, knowsPin, rememberPin } from './screen-lock.js';
-import { listPhotos, photoAddresses, putPhoto, readPhoto, readProgramFile, uploadPhoto } from './stored-files.js';
+import { addressOfPhoto, listPhotos, photoAddresses, putPhoto, readPhoto, readProgramFile, uploadPhoto } from './stored-files.js';
 import { createTogether } from './together.js';
 import { createUnanswered } from './unanswered.js';
 
@@ -142,7 +144,7 @@ async function readAccountNow(supabase, session) {
     return readSomething(answer);
   } catch (error) {
     if (session.isKept()) {
-      throw error;
+      throw ofReading(error);
     }
     return { account: null, moment: null };   // Supabase would not renew it, so the question was a stranger's
   }
@@ -321,8 +323,9 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
       saveRow:    (table, row, moment) => asked.saving(() =>
         (row.id === undefined ? addRow(rows, once.unanswered, table, row, moment) : changeRow(rows, once.doOnce, table, row, moment))),
       deleteRow:  (table, record, moment) => asked.saving(() => deleteRow(rows, once.doOnce, table, record, moment)),
-      // ! an action may save: what it answers is told also when his session is gone by then
-      runAction:  (name, values, moment) => asked.saving(() => runAction(rows, once, name, values, moment)),
+      // ! an action may save: what it answers is told also when his session is gone by then. The failure of one that only reads speaks of no save
+      runAction:  (name, values, moment) => asked.saving(() => runAction(rows, once, name, values, moment))
+        .catch((error) => { throw READING.includes(name) ? ofReading(error) : error; }),
       changeMyPin:  (oldPin, newPin) => asked.saving(() => changeMyPin(supabase, storage, oldPin, newPin)),
       // The code that reached the owner's email. → 'ok' or 'wrong'
       saveEmail:    (code) => asked.saving(() => askLogin({ action: 'save_email', code })),
@@ -330,9 +333,10 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
         () => once.unanswered.askAbout(name, requestId, (id) => askDatabase(supabase, 'what_became_of', { for_request_id: id }))),
       uploadPhoto:  (folder, blob) => asked.saving(() => uploadPhoto(supabase, folder, blob)),
       photoAddresses: (paths) => asked.reading(() => photoAddresses(supabase, paths)),
+      addressOfPhoto: (path) => asked.reading(() => addressOfPhoto(supabase, path)),
       listPhotos:   (folder) => asked.reading(() => listPhotos(supabase, folder)),
-      readPhoto:    (address) => asked.reading(() => readPhoto(address)),
-      putPhoto:     (path, blob) => asked.saving(() => putPhoto(supabase, path, blob)),
+      readPhoto:    (address, signal) => asked.reading(() => readPhoto(address, signal)),
+      putPhoto:     (path, blob, signal) => asked.saving(() => putPhoto(supabase, path, blob, signal)),
       askAssistant: (question) => asked.reading(() => askServer(supabase, 'assistant', question).then(({ answer }) => answer)),
       readPushKey:  () => asked.reading(() => askServer(supabase, 'push', { action: 'public_key' }).then((answer) => answer.public_key)),
     };

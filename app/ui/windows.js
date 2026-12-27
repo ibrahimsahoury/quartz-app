@@ -17,6 +17,7 @@
 import { tellFailure, whileWanted } from '../data/connection.js';
 import { listenToSilence } from '../data/patient-fetch.js';
 import { restAfterTap, restAsNew } from './double-tap.js';
+import { giveKeyboard, keepKeyboardOn, rememberUnderWindow } from './drawn-anew.js';
 import { isContentChanged, rememberContent } from './form-content.js';
 import { html, wholeNumbers } from './html.js';
 import { buttonText, picture, togglePin } from './parts.js';
@@ -61,7 +62,7 @@ function holdWhatIsUnder(root) {
 
 // Puts a window over the page. → its element and the function that closes it
 function openLayer(content, look = '') {
-  const focusedBefore = document.activeElement;
+  const giveKeyboardBack = rememberUnderWindow();
   const layer = document.createElement('div');
   layer.className = `ovl ${look}`;
   layer.innerHTML = content.text;
@@ -81,8 +82,8 @@ function openLayer(content, look = '') {
     const isOnTop = root.lastElementChild === layer;
     layer.remove();
     holdWhatIsUnder(root);
-    if (isOnTop && document.contains(focusedBefore)) {
-      focusedBefore.focus({ preventScroll: true });
+    if (isOnTop) {
+      giveKeyboardBack();
       restAfterTap();   // once more: the keyboard of a phone may have come back with the cursor, and it moves what he sees
     }
   }
@@ -106,10 +107,8 @@ export const untilWindowsClose = (longestMs) => new Promise((resolve) => {
 // → a promise: no window is left on the screen (he closed the last one, or the program took them all away).
 export const untilNoWindowIsLeft = () => new Promise((resolve) => { document.addEventListener(CLOSED, resolve, { once: true }); });
 
-// work() runs every time the last window is closed.
+// work() runs every time the last window is closed, or with every window that opens.
 export const whenWindowsClose = (work) => document.addEventListener(CLOSED, work);
-
-// work() runs with every window that opens.
 export const whenWindowOpens = (work) => document.addEventListener(OPENED, work);
 
 // The window on top shakes, as at a tap outside it: something was refused while it is open.
@@ -210,7 +209,7 @@ export function openForm({ title, headline = null, fields, onSave, actions = {},
   // on a phone the keyboard would cover the form before he read it, so there only the window itself is chosen
   const hasMouse = window.matchMedia('(hover: hover)').matches;
   const firstBox = hasMouse ? form.querySelector('input:not([readonly]):not([type="date"])') : null;
-  (firstBox ?? form.parentElement).focus();
+  giveKeyboard(() => (firstBox ?? form.parentElement).focus());
   return form;
 }
 
@@ -313,7 +312,7 @@ function ask({ title, text = '', image = '', isDanger = false, buttons, readyInd
         resolve(buttons[Number(button.dataset.index)].answer);
       }
     });
-    layer.querySelector('.sacts').children[readyIndex].focus();
+    giveKeyboard(() => layer.querySelector('.sacts').children[readyIndex].focus());
   });
 }
 
@@ -377,7 +376,7 @@ export function viewPhoto(address, title) {
       shake(layer.querySelector('.qview-bar'));
     }
   });
-  closeButton.focus();
+  giveKeyboard(() => closeButton.focus());
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -471,7 +470,7 @@ export function leaveOnlyNews() {
   const root = document.getElementById('modal-root');
   root.replaceChildren(...root.querySelectorAll(`.${NEWS}`));
   letTopWork([...root.children]);
-  root.lastElementChild?.querySelector('.sacts button')?.focus();
+  giveKeyboard(() => root.lastElementChild?.querySelector('.sacts button')?.focus());
   document.querySelectorAll('.app, .tabbar').forEach((part) => { part.hidden = true; });
   return allRead;
 }
@@ -484,11 +483,12 @@ function drawNotice(text, look, mark) {
   root.classList.add('qn-block');
   restAsNew();
   const button = root.querySelector('button');
-  button.focus();
+  const letKeyboardGo = keepKeyboardOn(button);
   return new Promise((wasRead) => {
     button.addEventListener('click', () => {
       root.replaceChildren();
       root.classList.remove('qn-block');
+      letKeyboardGo();
       restAfterTap();
       wasRead();
     });

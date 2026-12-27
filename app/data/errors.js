@@ -12,20 +12,26 @@
 //  1. WORDS AND CODES
 // ──────────────────────────────────────────────────────────────────────
 const NO_ANSWER_TEXT = 'الخادم لا يجيب الآن. حاول مرة أخرى بعد قليل.';
-const UNKNOWN_TEXT   = 'حدث خطأ غير متوقع ولم يُحفظ شيء. حاول مرة أخرى.';
+const UNKNOWN_TEXT   = 'حدث خطأ غير متوقع ولم يُحفظ شيء. حاول مرة أخرى.';   // of a save only (ofReading)
 const BUG_TEXT       = 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+const SLOW_TEXT      = 'تأخّرت القراءة من الخادم. حاول مرة أخرى.';
 export const NO_INTERNET_TEXT = 'لا يوجد اتصال بالإنترنت. حاول مرة أخرى.';
 export const TOO_OLD_TEXT     = 'لا يوجد اتصال بالإنترنت، والأرقام التي على هاتفك قديمة. حاول مرة أخرى حين يعود الاتصال.';
 export const CHANGED_TEXT     = 'تغيّر من جهاز آخر. راجعه من جديد.';
 export const GONE_TEXT        = 'حُذف من جهاز آخر.';
 
-// PostgreSQL's error codes that a screen may want to explain in its own words
+// What went wrong at the server, when that says nothing about him or the data (troubleOf)
+const TOO_SLOW   = 'too_slow';     // the database gave it up (OUT_OF_TIME)
+const IN_TROUBLE = 'in_trouble';   // the server broke off in the middle of it
+const UNCLEAR    = 'unclear';      // anything else that is technical, e.g. a question that the database does not know
+
+// PostgreSQL's error codes that a screen may want to explain in its own words. trouble: what it is for a reading, which saves on no paper
 export const REASONS = {
   23505: { reason: 'duplicate',   text: 'هذا الاسم أو الرقم مستعمل من قبل.' },
   23503: { reason: 'in_use',      text: 'لا يمكن حذفه لأنه مستعمل.' },
   42501: { reason: 'not_allowed', text: 'ليست لديك صلاحية لهذا الإجراء.' },
   25006: { reason: 'looking',     text: 'هذه السنة مغلقة، وهي للاطلاع فقط.' },
-  '40P01': { reason: 'at_once',   text: 'حفظ جهاز آخر على الورقة نفسها في اللحظة نفسها. حاول مرة أخرى.' },
+  '40P01': { reason: 'at_once',   text: 'حفظ جهاز آخر على الورقة نفسها في اللحظة نفسها. حاول مرة أخرى.', trouble: IN_TROUBLE },
   22003: { reason: 'too_large',   text: 'الرقم أكبر مما يتّسع له البرنامج. راجع الأرقام المُدخلة.' },
 };
 // The other side of 23503: what he saves points at something that another phone deleted meanwhile, e.g. a customer's governorate
@@ -39,7 +45,11 @@ export const SENT_OUT     = 'PT401';
 export const DONE_BEFORE  = 'QZ002';
 // What he saves comes from a page of before a restore or a clearing (…2600_before_any_restore.sql): its sentence is shown as the database wrote it.
 export const BEFORE_RESTORE = 'QZ003';
+// The same sentence, for where the program knows it without that refusal: a delivery that was saved before the restore (delivery-outbox.js)
+export const BEFORE_RESTORE_TEXT = 'استُرجعت نسخة احتياطية أو مُسحت البيانات بعد فتح هذه الصفحة. أغلق النافذة إن كانت مفتوحة، ثم راجع الصفحة وأعد العمل.';
 const OWN_CODES = [SAVED_BEFORE, SENT_OUT, DONE_BEFORE, BEFORE_RESTORE];
+// The database gave it up, because it took longer than it gives anything (statement_timeout). Nothing of it was saved.
+const OUT_OF_TIME = '57014';
 // Another one like it was saved before and its answer got lost: he looks at that one first (unanswered.js).
 export const EARLIER_SAVED = 'earlier_saved';
 // Others save all the time, so nobody can tell whether the answers belong together (memory.js). It passes, like an internet that is gone.
@@ -63,20 +73,32 @@ export class ActionError extends Error {
   // isRefusal: the server itself said no, so nothing was saved: the database (databaseRefusal), or Storage to a photo (photoError). ! Only this
   // lets a sending be forgotten (unanswered.js, done-once.js) and a delivery be shown as refused (delivery-outbox.js): an error that is neither
   // this nor offline, e.g. a mistake in the program or a photo that Storage could not take now, proves nothing.
-  constructor(message, isOffline = false, reason = '', isRefusal = false) {
+  // trouble: TOO_SLOW, IN_TROUBLE, UNCLEAR, or '' when the server said something about him or the data
+  constructor(message, isOffline = false, reason = '', isRefusal = false, trouble = '') {
     super(message);
     this.isOffline = isOffline;
     this.reason = reason;
     this.isRefusal = isRefusal;
+    this.trouble = trouble;
   }
 }
 
 // What the database itself refused, as he reads it
-export const databaseRefusal = (message, reason = '') => new ActionError(message, false, reason, true);
+export const databaseRefusal = (message, reason = '', trouble = '') => new ActionError(message, false, reason, true, trouble);
+
+// The failure of a question that only reads. ! There was nothing to save, so whatever went wrong at the server is told without a word of saving.
+const TEXTS_OF_READING = { [TOO_SLOW]: SLOW_TEXT, [IN_TROUBLE]: BUG_TEXT, [UNCLEAR]: BUG_TEXT };
+export const ofReading = (error) =>
+  (error.trouble in TEXTS_OF_READING ? new ActionError(TEXTS_OF_READING[error.trouble], false, '', error.isRefusal, error.trouble) : error);
 
 export const otherIn = () => new ActionError(OTHER_IN_TEXT, false, OTHER_IN);
 
 export const stillChanging = () => new ActionError('تتغيّر البيانات الآن أثناء قراءتها. حاول مرة أخرى بعد قليل.', false, CHANGING);
+
+// Does the failure of a reading say only that the server can't tell NOW? No answer came, others save all the time, it was too slow, or it is in
+// trouble. It will tell later, so what was read before stays on the screen (ui/pages.js). ! Any other one says something about him or the data.
+export const canNotTellNow = ({ isOffline, reason, trouble }) =>
+  isOffline === true || reason === CHANGING || [TOO_SLOW, IN_TROUBLE].includes(trouble);
 
 // What he reads in place of a save when an earlier one like it stands saved and its answer never came: he looks at that one first, and
 // only his next press saves this one. names: how he reads what was saved, e.g. ['طلب المبيعات رقم 12']
@@ -163,6 +185,17 @@ export function noAnswer(came) {
 // own: the words stand in its message, or in the `context` of a question to a server function.
 const isOfOtherIn = (error) => [error, error.context].some((one) => String(one?.message).includes(OTHER_IN_TEXT));
 
+const BREAKDOWN = 500;   // the statuses from it on
+
+// error: a technical one, in no words for him. ! Storage tells its reason by the number in its answer's body (statusCode), under a status of 400 too:
+// e.g. 544, its database was too slow for it.
+function troubleOf({ code, statusCode }, status) {
+  if (code === OUT_OF_TIME) {
+    return TOO_SLOW;
+  }
+  return status >= BREAKDOWN || Number(statusCode) >= BREAKDOWN ? IN_TROUBLE : UNCLEAR;
+}
+
 // The refusals are written in Arabic, for the employee. Anything else is technical and is not shown: he reads unknownText.
 export function readableError(error, status, unknownText = BUG_TEXT) {
   if (isOfOtherIn(error)) {
@@ -181,13 +214,11 @@ export function readableError(error, status, unknownText = BUG_TEXT) {
   }
   const known = isChosenGone(error) ? CHOSEN_GONE : REASONS[error.code];
   if (known !== undefined) {
-    return new ActionError(known.text, false, known.reason);
+    return new ActionError(known.text, false, known.reason, false, known.trouble);
   }
   console.error(error);
-  return new ActionError(unknownText);
+  return new ActionError(unknownText, false, '', false, troubleOf(error, status));
 }
-
-const BREAKDOWN = 500;   // the statuses from it on
 
 // The failure of a server function (supabase/functions). It answers 400 to a question that it can't read, before it does anything.
 // ! 500 says that it broke down, and not whether that was after it had done what it was asked.
@@ -224,7 +255,7 @@ export function databaseError(error, status) {
   }
   const told = readableError(error, status, UNKNOWN_TEXT);
   const isNotItsWord = told.isOffline || told.reason === OTHER_IN;
-  return isNotItsWord ? told : databaseRefusal(told.message, told.reason);
+  return isNotItsWord ? told : databaseRefusal(told.message, told.reason, told.trouble);
 }
 
 // What Storage itself says no to, by the number in its answer's body (the answer's own status does not tell its reasons apart): a name or a kind that

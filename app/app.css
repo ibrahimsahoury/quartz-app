@@ -44,9 +44,11 @@ body{overflow-wrap:break-word}
 .sheet.asm-sheet .shd h3{white-space:normal}
 :is(.chip,.stk-gh,.it-gh,.pp-gh,.sd-gh,.nt-gh) .cn,:is(.ld-areah,.rc-sthead) .pill{flex:none}
 /* The window that chooses a customer: the balance line of a card is three pieces (its label, the number with its coin, whose side it is).
-   A balance of twelve digits doesn't fit beside the other two on a phone: the line goes on between the pieces, and each piece stays whole */
+   A balance of twelve digits doesn't fit beside the other two on a phone: the line goes on between the pieces, and each piece stays whole. Where
+   the number with its coin is wider than the card by itself, the coin alone goes under it: the number is still whole (above) */
 .nv-ccard .nv-cbal{white-space:normal}
 .nv-ccard .nv-cbal>*{white-space:nowrap}
+.nv-ccard .nv-cbal>.whole{display:inline-block;white-space:normal}
 .ac-who{max-width:14em}
 
 /* facts beside each other (factLine() in ui/parts.js): each stays whole while it fits, and the dot is the ground of the space between two of them */
@@ -66,12 +68,10 @@ body{overflow-wrap:break-word}
 .wrap[data-route="approvals"] .nt-gh{justify-content:center}
 .wrap[data-route="approvals"] .nt-item{border-radius:16px;padding:14px 16px;align-items:center;text-align:center}
 
-/* «التقارير», «التعريفات» and the two pages of purchases, two tiles in a row: the last of an odd number is as wide as both, as drawn. ! By its place,
-   never by its name: whoever may open some of them only has other tiles at the end. On a wide screen «التعريفات» (../app.css) and the purchases
-   (../css/production.css) have more columns, and tiles of one width */
-.rep-grid>:last-child:nth-child(odd){grid-column:1/-1}
-@media not all and (min-width:640px){.tiles>:last-child:nth-child(odd){grid-column:1/-1}}
-@media not all and (min-width:760px){.rc-home>:last-child:nth-child(odd){grid-column:1/-1}}
+/* «التقارير», «التعريفات» and the two pages of purchases, on a phone: two tiles in a row, and the last of an odd number is as wide as both, as drawn.
+   ! By its place, never by its name: whoever may open some of them only has other tiles at the end. ! And on a phone alone: on a wider screen every
+   tile is as wide as its neighbours, also where two stand in a row there too («التقارير» on every screen, the purchases up to 760) */
+@media not all and (min-width:640px){:is(.tiles,.rep-grid,.rc-home)>:last-child:nth-child(odd){grid-column:1/-1}}
 
 /* the line of a closed year, over the pages */
 .yr-banner[hidden]{display:none}
@@ -199,11 +199,15 @@ button.card .cbody{width:100%}
 .photo-lost.wide>b,.photo-lost.wide>small{display:block}
 .qview-img .photo-lost{color:#fff}
 
-/* a statement fits a phone: whose side a balance is on stands small over it, and «سند صرف PV-0001» may take two lines */
-@media (max-width:699px){.rc-bal small{display:block}}
-.rc-ledt .rc-pvb{white-space:normal;flex-wrap:wrap;gap:0 6px;padding-inline:8px}
+/* a statement fits a phone: whose side a balance is on stands small over it, «سند صرف PV-0001» and «عرض السند» may take two lines, and its words
+   go on in the next line before a number is beyond the edge */
+@media (max-width:699px){
+  .rc-bal small{display:block}
+  :is(.rc-ledt,.ac-ledt) td:nth-child(2){min-width:0}
+}
+:is(.rc-ledt,.ac-ledt) .rc-pvb{white-space:normal}
+.rc-ledt .rc-pvb{flex-wrap:wrap;gap:0 6px;padding-inline:8px}
 .rc-ledt .rc-pvb bdi{white-space:nowrap}
-@media (max-width:420px){.rc-ledt td:nth-child(2){min-width:0}}
 
 /* a customer's account: space between its boxes */
 .ac-page{display:flex;flex-direction:column;gap:14px}
@@ -222,13 +226,23 @@ button.card .cbody{width:100%}
 /* the reports: a number to look at first */
 .rp-strong{font-weight:700}
 .pr-rep>.search{flex:0 0 auto}
-/* a report of many columns fits a narrow phone: the columns closer together, and on the narrowest the letters smaller. The warehouse's is
-   wider than any phone and moves sideways. */
+/* a report of many columns fits a narrow phone, and so does a statement: the columns closer together, and on the narrowest the letters smaller.
+   The warehouse's is wider than any phone and moves sideways. */
 @media (max-width:400px){
-  .rp-many:not(.wr-tbl) :is(th,td){padding-inline:2px}
-  .rp-many:not(.wr-tbl) .sr-name{min-width:66px}
+  :is(.rp-many,.rc-stmt .qtbl,.ac-ledt) :is(th,td){padding-inline:2px}
+  .rp-many .sr-name{min-width:66px}
 }
-@media (max-width:380px){.rp-many:not(.wr-tbl),.rp-many:not(.wr-tbl) :is(th,.mono){font-size:11.5px}}
+@media (max-width:380px){
+  :is(.rp-many,.rc-stmt .qtbl,.ac-ledt),:is(.rp-many,.rc-stmt .qtbl,.ac-ledt) :is(th,th small,.mono){font-size:11.5px}
+}
+/* with eight or nine columns it needs more on every phone: titles and names take the lines they need, and the letters follow the width: 13px at 440 */
+@media (max-width:480px){
+  .rp-most :is(th,td){padding-inline:2px}
+  .rp-most th:not(.sr-name){white-space:normal}
+  .rp-most .sr-name{min-width:0}
+  .rp-most,.rp-most :is(th,th small){font-size:clamp(11px,13/440*100vw,13px)}
+  .rp-most .sr-name small{font-size:clamp(11px,13/440*100vw,12px)}
+}
 
 /* the calendar's icon stays inside its own box in every window */
 input[type="date"]{position:relative}

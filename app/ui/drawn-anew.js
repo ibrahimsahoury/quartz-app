@@ -3,13 +3,15 @@
 //
 //  A page is drawn anew under his hands: after his own tap or save, or because somebody else changed something. What he typed goes along with it.
 //  The box that he is in never leaves the page, and everything around it is exchanged: so the keyboard and a calendar stay open, and he goes on in
-//  the middle of a word or a date, on every phone.
+//  the middle of a word or a date, on every phone. On a computer he goes on with Tab from the button that he pressed, also after a window.
 //  ! When the page shows something else there than he knows, e.g. a price that another phone changed, its own box stands there: he looks first.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. THE BOXES OF A PAGE
 //    2. AROUND THE BOX THAT HE IS IN
-//    3. DRAWING
+//    3. THE BUTTON THAT HAS THE KEYBOARD
+//    4. THE KEYBOARD UNDER A WINDOW OR A NOTICE
+//    5. DRAWING
 // ══════════════════════════════════════════════════════════════════════
 
 // ──────────────────────────────────────────────────────────────────────
@@ -99,11 +101,104 @@ function drawAround(box, levels) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  3. DRAWING
+//  3. THE BUTTON THAT HAS THE KEYBOARD
+// ──────────────────────────────────────────────────────────────────────
+const BUTTONS = '[data-act], [data-go]';
+const PRESSING_KEYS = ['Enter', ' '];
+
+// What tells one line of a paper, or one photo of a line, from another is only its place: after the drawing another one may stand there.
+const PLACE_MARKS = ['data-index', 'data-place'];
+
+const marksOn = (button) => [...button.attributes].filter(({ name }) => name.startsWith('data-'));
+
+// → a function that gives all the buttons in the view that are like this one: on the same page (data-route, ui/pages.js) or in a window as this one
+// is, with the same marks (data-…) and no others, at whatever place
+// ! The browser finds them by itself. A page may have three thousand buttons, and to compare the marks of each here took 30 times as long.
+function buttonsLike(button, view) {
+  const marks = marksOn(button);
+  const selector = marks.filter(({ name }) => !PLACE_MARKS.includes(name)).map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`).join('');
+  const pageOf = (one) => one.closest('[data-route]')?.dataset.route;
+  const page = pageOf(button);
+  return () => [...view.querySelectorAll(selector)].filter((other) => marksOn(other).length === marks.length && pageOf(other) === page);
+}
+
+// ! A key that he holds down presses again and again. It pressed the button that is gone, once, and not the new one that has the keyboard now.
+function dropHeldKey(event) {
+  if (event.repeat && PRESSING_KEYS.includes(event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
+
+// → giveBack(), for when the page was drawn anew: the button that had the keyboard has it again. When it is gone, nothing has it.
+// view: only a button in there; without it any one on the screen.
+// ! There must be as many of them as before. When one line went, its «×» is that of the next line now: his next Enter would take that one too.
+export function rememberKeyboard(view = document.body) {
+  const button = document.activeElement;
+  if (button?.matches?.(BUTTONS) !== true || !view.contains(button)) {
+    return () => {};
+  }
+  const findAlike = buttonsLike(button, view);
+  const before = findAlike();
+  const isRingSeen = button.matches(':focus-visible');   // not after a finger or a mouse: then none comes now either
+  return () => {
+    const now = findAlike();
+    if (now.length !== before.length || document.activeElement !== document.body) {   // or a screen put the keyboard into a box itself
+      return;
+    }
+    const same = now[before.indexOf(button)];
+    same.addEventListener('keydown', dropHeldKey);
+    same.focus({ preventScroll: true, focusVisible: isRingSeen });
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  4. THE KEYBOARD UNDER A WINDOW OR A NOTICE
+// ──────────────────────────────────────────────────────────────────────
+// A notice stands over everything (ui/windows.js), and his keys are for its «حسناً». ! Whatever else would have the keyboard meanwhile, e.g. the
+// button under a form that closes after saving, has it only when he has read that: his next Enter would press what he can't see.
+let afterNotice = null;   // gives the keyboard then; null: there is no notice
+
+// give(): puts the keyboard where it belongs, now or when he has read the notice
+export function giveKeyboard(give) {
+  if (afterNotice === null) {
+    give();
+  } else {
+    afterNotice = give;
+  }
+}
+
+// button: «حسناً» of a notice that comes up. → a function for when he has read it
+export function keepKeyboardOn(button) {
+  afterNotice = rememberKeyboard();   // ! never a box: a phone would open its letters over the page
+  button.focus();
+  return () => {
+    const give = afterNotice;
+    afterNotice = null;
+    give();
+  };
+}
+
+// For a window that opens. → a function for when it is closed: whatever had the keyboard has it again, a box too; and where the page was drawn
+// anew under the window, the button like it.
+export function rememberUnderWindow() {
+  const focused = document.activeElement;
+  const giveToButton = afterNotice ?? rememberKeyboard();
+  return () => {
+    if (afterNotice === null && document.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    } else {
+      giveKeyboard(giveToButton);   // ! after a notice never a box, as above
+    }
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+//  5. DRAWING
 // ──────────────────────────────────────────────────────────────────────
 // content: the HTML of the page. isSamePage: this page stands in the view already, so his boxes go along.
 // ! What a page hangs on its elements after a drawing (its onShown) may not hang on something around a box: that stays, and would get it twice.
-export function drawAnew(view, content, isSamePage) {
+function exchange(view, content, isSamePage) {
   const hisBoxes = isSamePage ? [...boxesIn(view)].filter(([, box]) => isInIt(box) || isTypedIn(box)) : [];
   if (hisBoxes.length === 0) {
     view.innerHTML = content;
@@ -130,6 +225,13 @@ export function drawAnew(view, content, isSamePage) {
   } else {
     drawAround(kept.box, kept.levels);
   }
+}
+
+// The same, and the keyboard goes along too.
+export function drawAnew(view, content, isSamePage) {
+  const giveBack = isSamePage ? rememberKeyboard(view) : () => {};
+  exchange(view, content, isSamePage);
+  queueMicrotask(giveBack);   // ! not at once: a button far down a long list is drawn a moment after the page (ui/long-table.js)
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

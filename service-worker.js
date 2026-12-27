@@ -257,13 +257,22 @@ async function forgetClosedWindows() {
   opened.filter((id) => !open.includes(id)).forEach((id) => listOfWindow.delete(id));
 }
 
-// The file of the host. kept: what the phone has in its place, for when no answer comes, or one that is no file: that there is none (404), or that
-// the host is in trouble (503). undefined: the phone has nothing, and the host's answer goes through as it is
+// An answer of the host with its body read to the end, or undefined when it brings no file: there is none (404), the host is in trouble (503), or
+// the body is empty. ! It fails when the body breaks off on the way: the headers say that all is well before that is known.
+async function wholeFile(answer) {
+  if (!answer.ok) {
+    return undefined;
+  }
+  const body = await answer.arrayBuffer();
+  const { status, statusText, headers } = answer;
+  return body.byteLength === 0 ? undefined : new Response(body, { status, statusText, headers });
+}
+
+// The file of the host. kept: what the phone has in its place, for when no answer comes, or none that brings the whole file. undefined: the phone
+// has nothing, and the host's answer goes through as it is
 async function fromHost(request, kept) {
   const asked = fetch(request);
-  const answer = await asked.catch(() => undefined);
-  const isFile = answer !== undefined && answer.ok;
-  return isFile || kept === undefined ? asked : kept;
+  return kept === undefined ? asked : await asked.then(wholeFile).catch(() => undefined) ?? kept;
 }
 
 // A window of the login page opens: from the phone at once, when the login page is there whole.

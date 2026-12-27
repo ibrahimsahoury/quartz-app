@@ -2,7 +2,7 @@
 //  📄 app/ui/page-moves.js — the program's own moves to another address: one more entry behind the one he stands on (goTo), or in
 //  its place (goInstead). The entries and their numbers: ui/address.js. The page itself is shown by ui/pages.js.
 // ══════════════════════════════════════════════════════════════════════
-import { isOnOwnEntry, keptState, leaveOwnEntry, moveAddressTo, ownStepLanding, takeOwnEntry } from './address.js';
+import { comeHome, isOnOwnEntry, isSettled, keptState, leaveOwnEntry, moveAddressTo, takeOwnEntry } from './address.js';
 
 // show(address): shows the page of an address (ui/pages.js), → a promise: the page is shown ·
 // shownAddress(): the address of the page that stands on the screen. → { goTo, goInstead }
@@ -10,9 +10,8 @@ export function createMoves({ show, shownAddress }) {
   // The program's own move to another page.
   // ! It shows the page itself, and doesn't wait for the address to tell: a move of the program is never taken for one from outside.
   function goTo(address) {
-    const landing = ownStepLanding();
-    if (landing !== null) {   // the last window was just closed and the program steps off its own entry (ui/address.js):
-      landing.then(() => goTo(address));   // the page goes where that step lands, a few milliseconds later
+    if (!isSettled()) {   // a step of the program is under way, e.g. off its own entry when the last window was just closed (ui/address.js):
+      comeHome().then(() => goTo(address));   // the page goes where he arrives, a few milliseconds later
       return;
     }
     if (shownAddress() !== address && isOnOwnEntry()) {
@@ -34,7 +33,7 @@ export function createMoves({ show, shownAddress }) {
   //   (the bell over his first page, main.js) finds that page there. Only on the program's own entry, or while the program steps off it,
   //   that step comes first (ui/address.js): otherwise the entry under it would keep this page's address.
   function goInstead(address) {
-    if (ownStepLanding() === null && !isOnOwnEntry()) {
+    if (isSettled() && !isOnOwnEntry()) {
       return showInstead(address);
     }
     return leaveOwnEntry().then(() => showInstead(address));

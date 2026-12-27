@@ -10,7 +10,7 @@
 //  ! The leavings that are counted here are those of this window. Another employee may sign in from another window of the phone while this one is
 //    still at work: then nothing is sent from here either, and he reads why (otherIn in errors.js), because he pressed something.
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError, LEFT, otherIn, whileWanted } from './errors.js';
+import { ActionError, LEFT, ofReading, otherIn, whileWanted } from './errors.js';
 
 // isOtherIn(): does the phone keep the session of another employee by now? (session.js)
 // → { begin(), reading(ask), saving(ask), ofNow() } for one window of the phone
@@ -40,8 +40,8 @@ export function createOwnSession(isOtherIn = () => false) {
     }
 
     return {
-      // ask(): a question that only reads. → its answer, or LEFT when its session is gone by then
-      reading: (ask) => whileWanted(isHis, () => send(ask)),
+      // ask(): a question that only reads. → its answer, or LEFT when its session is gone by then. Its failure speaks of no save (ofReading)
+      reading: (ask) => whileWanted(isHis, () => send(ask).catch((error) => { throw ofReading(error); })),
 
       // ask(): something that saves. → its answer, also when its session is gone by then; a refusal of such a one ends as LEFT, and one
       // whose answer never came stays one whose answer never came

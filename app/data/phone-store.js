@@ -65,14 +65,16 @@ export const removeFromPhoneIf = (key, isMeant) => change((place) => {
 export const removeAllFromPhone = () => change((place) => place.clear());
 
 // Reads what is kept under the key and writes what newValueOf makes of it, both in ONE transaction: the phone lets nobody write between the
-// two, so what another page has written meanwhile is never replaced by an older value. Nothing is kept there → nothing is written.
+// two, so what another page has written meanwhile is never replaced by an older value. first: what newValueOf gets where nothing is kept yet;
+// without it nothing is written then.
 // ! A phone that can not read it throws NOT_KEPT as one that can not write it: the transaction ends with the failed question.
 // e.g. await changeOnPhone('deliveries.7', (list) => ({ ...list, invoices: [] }))
-export const changeOnPhone = (key, newValueOf) => change((place) => {
+export const changeOnPhone = (key, newValueOf, first) => change((place) => {
   const reading = place.get(key);
   reading.onsuccess = () => {
-    if (reading.result !== undefined) {
-      place.put(newValueOf(reading.result), key);
+    const kept = reading.result ?? first;
+    if (kept !== undefined) {
+      place.put(newValueOf(kept), key);
     }
   };
 });

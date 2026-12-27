@@ -50,8 +50,8 @@ const PRESSABLE = '[data-act], [data-submit]';
 const marksOf = (element) => JSON.stringify({ ...element.dataset, isBusy: undefined });
 
 // button: or a form. → { findAgain() }: the same one in what stands on the page now, or null when it is gone or he should look again first.
-// wholePage(): what the page shows, when all of it is one record, else null. isBeforeHisSave: he saved something himself, and what he sees is from
-// before that
+// wholePage(): what the page shows at that moment, when all of it is one record, else null. isBeforeHisSave: he saved something himself, and what
+// he sees is from before that
 export function rememberPressed(button, view, { wholePage, isBeforeHisSave }) {
   const marks = marksOf(button);
   const buttonsLikeIt = () => [...view.querySelectorAll(PRESSABLE)].filter((other) => marksOf(other) === marks);

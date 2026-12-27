@@ -22,7 +22,7 @@
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from '../data/age.js';
 import { isTooOld } from '../data/answers.js';
-import { ActionError, BEFORE_RESTORE, CHANGING, tellFailure, TOO_OLD_TEXT } from '../data/errors.js';
+import { ActionError, BEFORE_RESTORE, canNotTellNow, NO_INTERNET_TEXT, tellFailure, TOO_OLD_TEXT } from '../data/errors.js';
 import { followAddress } from './address.js';
 import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
@@ -49,9 +49,6 @@ const REFUSED_TITLE = 'لم يتم الإجراء';   // over a refusal that the
 // → a promise that ends after everything that the answer of this turn started has run, e.g. the screen's own telling of a refusal
 const afterThisTurn = () => new Promise((resolve) => { setTimeout(resolve); });
 
-// The server can't tell now: no internet, or others save all the time. It will later, so what stands on the page stays there.
-const canNotTellNow = (error) => error.isOffline === true || error.reason === CHANGING;
-
 // ──────────────────────────────────────────────────────────────────────
 //  2. THE PAGES
 // ──────────────────────────────────────────────────────────────────────
@@ -66,7 +63,6 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   let waitingTaps = 0;
   let waitingPapers = 0;   // files that are made when the page was compared with the server
   let drawnVisit = null;   // the visit of the page that was drawn last
-  let drawnText = '';      // and what it showed, without the line over it
   let drawings = 0;        // how many times something was drawn here
   // The page that stands here, another one with every page shown, so a slow answer never lands on a newer page: {
   //   address, page, connection, load(): of the page, with its record and its day,
@@ -86,10 +82,8 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   function draw() {
     const topLine = opened.old !== null && oldPageLine(opened.old);
     const heights = rememberHeights(view);
-    const shown = pages.current.render();
-    drawAnew(view, html`<div class="wrap" data-route="${shownName}">${topLine}${shown}</div>`.text, opened.visit === drawnVisit);
+    drawAnew(view, html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text, opened.visit === drawnVisit);
     drawnVisit = opened.visit;
-    drawnText = shown.text;
     drawings += 1;
     heights.giveBack();
     pages.current.onShown?.(view);
@@ -145,6 +139,10 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     }
   }
 
+  // What the page shows at this moment, without the line over it. ! Not what was drawn last: his tick changes the page without a drawing.
+  // '': nothing was read for this address yet, so what stands there is not its own.
+  const wholeText = () => (opened.reading === null ? '' : pages.current.render().text);
+
   // ! What stands on the page may be old, or be read anew right now: a tap on it waits until that is known. → a function that finds what to act
   // on then, or null: the page was drawn anew meanwhile, and shows something else there, so he looks at it first (ui/pressed.js).
   // ! On a page from before a restore his tap asks the server itself. Without an answer it opens nothing, and he reads why: a window that
@@ -153,7 +151,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     const { visit, isAfterHisSave: isBeforeHisSave } = opened;
     const drawing = drawings;
     const isOneRecord = openAddress().includes('/');
-    const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? () => drawnText : null, isBeforeHisSave });
+    const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? wholeText : null, isBeforeHisSave });
     waitingTaps += 1;
     try {
       if (opened.doubts === 0) {
@@ -239,7 +237,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       return;
     }
     await untilFree(one);   // what he writes there stays until he has finished
-    one.failure = error.isOffline ? new ActionError(TOO_OLD_TEXT, true) : error;
+    one.failure = error.message === NO_INTERNET_TEXT ? new ActionError(TOO_OLD_TEXT, true) : error;   // ! only then is it the internet
     showFailure(one.failure, one);
   }
 
@@ -254,12 +252,12 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
       }
       await tellOld(one, null);
     } catch (error) {
-      const isNotCompared = canNotTellNow(error) && one.reading !== null && (one.failure === null || isTakenOff(one));
-      if (isNotCompared) {
-        await standAlone(one, error);
-      } else {
+      const isNotCompared = canNotTellNow(error) && one.reading !== null;
+      if (!isNotCompared) {
         one.failure = error;
         showFailure(error, one);
+      } else if (one.failure === null || isTakenOff(one)) {   // ! else the server refused him this page before: that stands there still
+        await standAlone(one, error);
       }
     } finally {
       if (opened === one) {
@@ -330,7 +328,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     if (one.failure !== null) {
       throw one.failure;
     }
-    if (one.old !== null && !one.old.error.isOffline) {   // others save all the time: he takes the file a moment later
+    if (one.old !== null && !one.old.error.isOffline) {   // e.g. others save all the time: he takes the file a moment later
       throw one.old.error;
     }
     return opened === one ? { oldSince: one.old?.readAt ?? null } : null;
