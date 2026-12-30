@@ -11,6 +11,7 @@
 import { countText } from './counts.js';
 import { html, wholeNumbers } from './html.js';
 import { smallIcon } from './icons.js';
+import { longBody, widestCells } from './long-table.js';
 import { BALANCE_DIGITS, clockText, dayText } from './text.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -149,17 +150,25 @@ export function searchBox(typed, placeholder) {
     <button type="button" class="sclear" data-clear-search aria-label="مسح البحث" ${typed === '' && 'hidden'}>×</button></div>`;
 }
 
-// A row of a table. A cell is a text, html`…`, or { content, look, span }; look: of the whole row (a row without one is striped)
+// A row of a table(). A cell is a text, html`…`, or { content, look, span }; look: of the whole row (a row without one is striped)
+export const tableRow = (cells, look = '') => ({ cells, look });
 const cellOf = (cell) => (cell?.content === undefined ? html`<td>${wholeNumbers(cell)}</td>`
   : html`<td class="${cell.look ?? ''}" colspan="${cell.span ?? 1}">${wholeNumbers(cell.content)}</td>`);
-export const tableRow = (cells, look = '') => html`<tr ${look !== '' && html`class="${look}"`}>${cells.map(cellOf)}</tr>`;
+const drawRow = ({ cells, look }) => html`<tr ${look !== '' && html`class="${look}"`}>${cells.map(cellOf)}</tr>`;
 
-// titles: ['الصنف', { title: 'الوزن', under: 'كغ' }]; rows: [[cell, …]] or [tableRow(…)]; foot: the cells of the last line, or null
+// How many letters of a cell he reads: a tag is none of them
+const TAGS = /<[^>]*>/g;
+const lettersOf = (cell) => html`${cell?.content ?? cell}`.text.replace(TAGS, '').length;
+const widestRow = (rows) => tableRow(widestCells(rows.map(({ cells }) => cells), lettersOf));
+
+// titles: ['الصنف', { title: 'الوزن', under: 'كغ' }]; rows: [[cell, …]] or [tableRow(…)], and false for a row that isn't there;
+// foot: the cells of the last line, or null. However many rows it has, only those that he comes near are drawn (ui/long-table.js).
 export function table({ label, titles, rows, foot = null, classes = '' }) {
   const titleOf = (title) => (typeof title === 'string' ? title : html`${title.title}<small>${title.under}</small>`);
+  const all = rows.filter((row) => row !== false).map((row) => (Array.isArray(row) ? tableRow(row) : row));
   return html`<div class="qtbl-wrap"><table class="qtbl ${classes}" aria-label="${label}">
     <thead><tr>${titles.map((title) => html`<th scope="col">${titleOf(title)}</th>`)}</tr></thead>
-    <tbody>${rows.map((row) => (Array.isArray(row) ? tableRow(row) : row))}</tbody>${foot && html`<tfoot>${tableRow(foot)}</tfoot>`}</table></div>`;
+    ${longBody(all, { draw: drawRow, widest: widestRow })}${foot && html`<tfoot>${drawRow(tableRow(foot))}</tfoot>`}</table></div>`;
 }
 
 // The hour of a moment. ! It stands in a box that reads from the right: among numbers, which read from the left, «ص» or «م» would jump before it

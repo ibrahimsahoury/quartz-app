@@ -92,7 +92,7 @@ body{overflow-wrap:break-word}
 .colr{--inside:281px}
 
 /* The place of a long table's rows (ui/long-table.js), or of a long list's cards (ui/long-cards.js), that aren't drawn yet. Until a row or a
-   card was measured it counts as high as the highest: on a page that is too short for a moment he would be thrown up */
+   card was measured it counts as high as a high one */
 [data-more-rows]{visibility:hidden}
 [data-more-rows]>tr{height:calc(var(--rows)*var(--row-px,120px))}
 div[data-more-rows]{grid-column:1/-1;height:calc(var(--rows)*var(--row-px,900px));overflow-anchor:none}
@@ -171,7 +171,7 @@ button.card .cbody{width:100%}
 .confirm .ctext .qtbl-wrap{margin-top:8px}
 
 /* the results of a statement, under its box */
-[data-results]{display:flex;flex-direction:column;gap:16px;min-width:0}   /* what a search found: its count and its cards */
+:is([data-results],.rc-stmts){display:flex;flex-direction:column;gap:16px;min-width:0}   /* what a search found: its count and its cards; the suppliers' statements */
 
 /* thin words that are pressed: a finger may miss them by a little */
 .crumbs button,.linkb,.wr-name{position:relative}

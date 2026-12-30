@@ -1,6 +1,6 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📄 app/entry.js — the open login page (shell/index.html): the look of the app, signing in, then downloading the program and opening it.
-//  Whoever is signed in already passes through it to the program, with the newest version when there is internet.
+//  Whoever is signed in already passes through it to the program: with the newest version when it comes in seconds, else with the one on his phone.
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. OPENING THE PROGRAM
@@ -11,7 +11,8 @@ import { ActionError } from './data/connection.js';
 import { handOver } from './data/hand-over.js';
 import { keepLook, keptLook, lookFile, mayShow } from './data/look.js';
 import { phoneMemory } from './data/phone-memory.js';
-import { HOME, isTakenAway, keepVersion, keptVersion, newestVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
+import { HOME, isTakenAway, keepVersion, keptVersion, PROGRAM_PAGE, takeProgramAway } from './data/program.js';
+import { newestVersion } from './data/program-download.js';
 import { connectThisPhone } from './data/this-phone.js';
 import { loginPage, setupPage, stoppedPage } from './screens/login.js';
 import { leaveOwnEntry } from './ui/address.js';
@@ -25,8 +26,11 @@ import { explain } from './ui/windows.js';
 // ──────────────────────────────────────────────────────────────────────
 //  1. OPENING THE PROGRAM
 // ──────────────────────────────────────────────────────────────────────
-// Where the internet is weak, the version on the phone opens after this time.
-const LONGEST_WAIT_MS = 6000;
+// Where the internet is weak, the version on the phone opens after this time: so long he waits for the answer who he is and which version is the
+// newest, and so long for what that one has new. ! What came of it until then stays, and the program goes on bringing it (screens/new-version.js).
+const LONGEST_FOR_ANSWER_MS = 6000;
+const LONGEST_FOR_FILES_MS  = 4000;
+const LOADS_AT_ONCE = 8;   // so many come soonest: each keeps the store busy for about half a second before its first byte
 
 let isSignedIn = false;
 let isLookSettled = false;
@@ -44,13 +48,12 @@ const app = {
 
 const progressLine = () => view.querySelector('[role="status"] p');
 
-// part: how much is done, from 0 to 1, or null when it is not known
+// part: how much is done, from 0 to 1
 function showProgress(part) {
-  const percent = part === null ? '' : ` ${Math.round(part * 100)}%`;
   if (progressLine() === null) {
     view.innerHTML = loadingBox.text;   // he pressed «إعادة المحاولة»: what failed still stands there (ui/pages.js)
   }
-  progressLine().textContent = `جارٍ تنزيل البرنامج…${percent}`;
+  progressLine().textContent = `جارٍ تنزيل البرنامج… ${Math.round(part * 100)}%`;
 }
 
 // → the newest version, or null when his session is over or the owner stopped him. its: the mark of the session that the answer is about
@@ -67,9 +70,10 @@ async function askForVersion(its) {
   return askingVersion;
 }
 
-const waitedLongEnough = () => new Promise((_resolve, reject) => {
-  setTimeout(() => reject(new ActionError('الإنترنت ضعيف. حاول مرة أخرى.', true)), LONGEST_WAIT_MS);
-});
+// Ends with the work, or with an error after so long
+const within = (longestMs, work) => Promise.race([work, new Promise((_resolve, reject) => {
+  setTimeout(() => reject(new ActionError('الإنترنت ضعيف. حاول مرة أخرى.', true)), longestMs);
+})]);
 
 // The database doesn't let him in any more. When the owner stopped the program for everybody, it goes from this phone too.
 // its: the mark of the session that was found over (data/session.js). ! Another window of this phone may have begun one meanwhile: that one
@@ -86,12 +90,13 @@ async function sendHimOut(its) {
 
 const TOLD_KEY  = 'quartz.no-room-told';        // the version that he was told about
 const ASKED_KEY = 'quartz.page-after-update';   // there when he pressed «تحديث» himself: app/screens/new-version.js
+const hasAskedForIt = () => sessionStorage.getItem(ASKED_KEY) !== null;
 
 // A full phone: each opening tries again, and the version that is there opens. He reads why once for every new version, and whenever he asked
 // for it himself.
 async function tellNoRoom(version) {
   const wasTold = phoneMemory.getItem(TOLD_KEY) === version.pack;
-  if (wasTold && sessionStorage.getItem(ASKED_KEY) === null) {
+  if (wasTold && !hasAskedForIt()) {
     return;
   }
   phoneMemory.setItem(TOLD_KEY, version.pack);
@@ -101,19 +106,26 @@ async function tellNoRoom(version) {
   });
 }
 
+// The service worker gives the program its files from the phone (shell/service-worker.js).
+// ! Only a page that stays asks for it. When the page goes away while it is being installed, Safari's engine may forget to tell it so: it is never
+// ready then, and the first opening on a new phone stood still for ever.
+const startServiceWorker = () => navigator.serviceWorker.register(`${HOME}service-worker.js`);
+
 // A page that is only «جارٍ التحميل…»: when its work ends, the program opens in its place.
 const openingPage = {
   load: async () => {
+    startServiceWorker();
     const kept = await keptVersion();
     const its = app.connection.sessionMark();   // the answer who is signed in is about this session of the phone
     let version;
     try {
-      version = await (kept === null ? askForVersion(its) : Promise.race([askForVersion(its), waitedLongEnough()]));
+      version = await (kept === null ? askForVersion(its) : within(LONGEST_FOR_ANSWER_MS, askForVersion(its)));
       if (version === null) {
         await sendHimOut(its);
         return;
       }
-      await keepVersion(app.connection, version, kept, showProgress);
+      const bringing = keepVersion(app.connection, version, kept, { atOnce: LOADS_AT_ONCE, onProgress: showProgress });
+      await (kept === null || hasAskedForIt() ? bringing : within(LONGEST_FOR_FILES_MS, bringing));
     } catch (error) {
       if (app.connection.isOtherIn()) {   // ! another employee signed in from another window meanwhile: it opens anew for that one, nobody typed here
         await leaveOwnEntry();
@@ -192,6 +204,7 @@ const lookPage = {
       location.replace(`${rightPage}${location.hash}`);
       await new Promise(() => {});   // nothing more to draw here
     }
+    startServiceWorker();
     if (look !== null) {
       showBrand(look);
     }
@@ -228,7 +241,6 @@ function findPage(address) {
 async function start() {
   prepareInstalling();
   listenToTyping(document);
-  navigator.serviceWorker.register(`${HOME}service-worker.js`);
   app.pages = createPages({ view, findPage, beforeShowing: async () => {}, onShown: () => {} });
   isSignedIn = app.connection.isSignedIn();
   await app.pages.refresh();

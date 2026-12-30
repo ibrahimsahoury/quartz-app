@@ -1,8 +1,9 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/ui/card-heights.js — the cards of a page that is drawn anew are as high as before.
+//  📄 app/ui/card-heights.js — a page that is drawn anew is as high as before, and so are its cards: he goes on seeing what he saw.
 //
 //  A new card that is far from the screen is only about as high as it will be (app.css). With other heights over him he would see another part
-//  of the page than before.
+//  of the page than before. And a long list is drawn a moment after its page (ui/long-table.js): until then the page may be shorter than where
+//  he stands.
 // ══════════════════════════════════════════════════════════════════════
 const cardsOf = (view) => [...view.querySelectorAll('.grid>[data-card], .ac-ctile')];
 const nameOf = ({ dataset }) => dataset.card ?? dataset.go;
@@ -24,10 +25,20 @@ export function giveHeights(cards) {
 }
 
 // → { giveBack }: called when the page was drawn anew
+// ! The view keeps its height until all that he looks at is drawn. Safari throws him up at once when the page is too short for a moment.
 export function rememberHeights(view) {
-  const isAtTop = window.scrollY === 0;   // then nothing is over him
-  insides = new Map(isAtTop ? [] : cardsOf(view).map((card) => [nameOf(card), insideOf(card)]));
-  return { giveBack: () => giveHeights(cardsOf(view)) };
+  const isDown = window.scrollY > 0;   // at the top nothing is over him
+  insides = new Map(isDown ? cardsOf(view).map((card) => [nameOf(card), insideOf(card)]) : []);
+  if (!isDown) {
+    return { giveBack: () => {} };
+  }
+  view.style.minHeight = `${view.getBoundingClientRect().height}px`;
+  return {
+    giveBack() {
+      giveHeights(cardsOf(view));
+      queueMicrotask(() => { view.style.minHeight = ''; });   // after the watcher of the long lists
+    },
+  };
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

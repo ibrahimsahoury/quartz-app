@@ -82,8 +82,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
   // ── 2.1 Drawing ───────────────────────────────────────────────────────
   function draw() {
     const topLine = opened.old !== null && oldPageLine(opened.old);
+    const content = html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text;
     const heights = rememberHeights(view);
-    drawAnew(view, html`<div class="wrap" data-route="${shownName}">${topLine}${pages.current.render()}</div>`.text, opened.visit === drawnVisit);
+    drawAnew(view, content, opened.visit === drawnVisit);
     drawnVisit = opened.visit;
     drawings += 1;
     heights.giveBack();

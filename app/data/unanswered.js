@@ -55,7 +55,7 @@ const FATES = ['saved', 'nothing', 'unknown'];
 // name: the action that it was sent with · askWhatBecameOf(requestId): the database's what_became_of() → { was, answer }
 // ! «saved» comes with what the action answered then, and is believed with that alone. (Only what makes a paper is asked about: the database remembers a
 //   definition, and what has nothing to say, in another form than it answers with.)
-async function fateOf(name, requestId, askWhatBecameOf) {
+export async function fateOf(name, requestId, askWhatBecameOf) {
   const fate = await askWhatBecameOf(requestId);
   const isKnown = FATES.includes(fate?.was) && (fate.was !== 'saved' || isRightAnswer(name, fate.answer));
   if (!isKnown) {
@@ -74,8 +74,16 @@ export function createUnanswered(storage, now = Date.now, whose = () => null) {
   // [{ name, mark, requestId, sentAt, by, isClosed }], everybody's. by: whose sending it is; one of the program before this says nothing ·
   // isClosed: the database said that it was not saved, and that closed its request: nothing goes with that id any more
   const readList = () => JSON.parse(storage.getItem(LIST_KEY) ?? '[]').filter(({ sentAt }) => now() - sentAt < FORGET_MS);
-  const writeWithout = (requestIds, more = []) =>
-    storage.setItem(LIST_KEY, JSON.stringify([...readList().filter((sent) => !requestIds.includes(sent.requestId)), ...more]));
+  // ! An empty list goes: the owner may have stopped the program while the last sending was on its way, and then nothing of ours stays on this phone
+  // (takeProgramAway in program.js), nor is written there again when the refusal comes.
+  const writeWithout = (requestIds, more = []) => {
+    const list = [...readList().filter((sent) => !requestIds.includes(sent.requestId)), ...more];
+    if (list.length === 0) {
+      storage.removeItem(LIST_KEY);
+    } else {
+      storage.setItem(LIST_KEY, JSON.stringify(list));
+    }
+  };
 
   // Only a sending that is known to be somebody else's is not his
   const isHis = (sent, me) => me === null || sent.by === undefined || sent.by === null || sent.by === me;

@@ -101,7 +101,7 @@ const RIGHT_ANSWERS = {
   reset_openings:          DONE_BY_PIN,
   backup_data:             holding({ result: DONE_BY_PIN }),
   close_year:              holding({ result: oneOf('closed', 'blocked', 'changed', ...NOT_HIS_PIN) }),
-  what_became_of_work:     isFate,   // ! another word would read as «nothing was done» (screens/lost-answer.js)
+  what_became_of_work:     isFate,   // what stands in it is held against the line of the work that was asked about: fateOf() of unanswered.js
 
   keep_look:               orNull(holding({ look: isNumber, held_until: isText })),   // null: the owner, or no look is left for him
   open_notification:       orNull(isText),   // where its paper stands by now. null: there is nothing to open any more

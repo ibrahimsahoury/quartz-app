@@ -1,30 +1,29 @@
 // ══════════════════════════════════════════════════════════════════════
-//  📄 app/data/program.js — downloads the program to the phone after signing in, and brings only what changed later.
+//  📄 app/data/program.js — the program on this phone: which version stands there, putting a newer one in place, and taking it all away.
 //
-//  tools/publish.js puts in the closed store each file under its hash, and version.json: { files: { 'app/main.js': its hash, … } }.
-//  Here each version stands whole in a copy of its own, under program/…, where shell/service-worker.js gives its files from. An update is
-//  written beside the version that is there: whatever stops it in the middle, that one is whole and opens.
+//  Each version stands whole in a copy of its own, under program/…, where shell/service-worker.js gives its files from. What the phone does not
+//  have comes from the closed store (data/program-download.js), after signing in (app/entry.js) and behind his work (screens/new-version.js).
+//  An update is written beside the version that is there: whatever stops it in the middle, that one is whole and opens.
 //  ! Two windows of one phone may bring two versions at the same time: the last copy is the one that opens, so one window at a time puts its
 //    version in place, and only while it is still the one to keep (isStillWanted).
-//  ! A right answer may still carry something else than what was asked for, e.g. the page of a network that wants him to sign in first. The list is
-//    known by its shape and each file by its hash; anything else is no answer of the store, and the version on the phone opens (entry.js).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT IS ON THE PHONE
-//    2. DOWNLOADING
+//    2. PUTTING A VERSION IN PLACE
 //    3. TAKING IT AWAY
 // ══════════════════════════════════════════════════════════════════════
-import { ActionError, isObject, noAnswer } from './errors.js';
+import { isYoung } from './age.js';
+import { ActionError } from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { phoneMemory } from './phone-memory.js';
 import { ifPossible, removeAllFromPhone } from './phone-store.js';
+import { bringFiles, forgetLoads, newestVersion, VERSION_FILE } from './program-download.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT IS ON THE PHONE
 // ──────────────────────────────────────────────────────────────────────
 const PROGRAM_COPY = 'quartz-program';        // how the name of every copy begins. e.g. 'quartz-program-1766480000000', the moment it was made
 export const LOGIN_COPY = 'quartz-login';     // the files of the login page: shell/service-worker.js fills this one itself
-const VERSION_FILE = 'version.json';
 
 // The address that everybody is given: the login page. Every page tells how far above itself it is (data-home)
 export const HOME = new URL(document.documentElement.dataset.home, document.baseURI).href;
@@ -48,82 +47,12 @@ export async function keptVersion() {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  2. DOWNLOADING
+//  2. PUTTING A VERSION IN PLACE
 // ──────────────────────────────────────────────────────────────────────
-const FILES_AT_ONCE = 8;
 const TYPES = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png',
 };
-
-// Is this the list of a version, as tools/build.js writes it? { files: path → hash, sizes: path → bytes, pack: the hash that names the version }
-function isVersion(came) {
-  const hasParts = isObject(came) && isObject(came.files) && isObject(came.sizes) && typeof came.pack === 'string';
-  const paths = hasParts ? Object.keys(came.files) : [];
-  return paths.length > 0 && paths.every((path) => typeof came.files[path] === 'string' && Number.isInteger(came.sizes[path]));
-}
-
-// → what JSON wrote in this text, or undefined when it is no JSON
-function readJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-export async function newestVersion(connection) {
-  const text = await (await connection.readProgramFile(VERSION_FILE)).text();
-  const version = readJson(text);
-  if (!isVersion(version)) {
-    throw noAnswer(text);
-  }
-  return version;
-}
-
-// file: a Blob or an answer
-const hasHash = async (file, hash) => await hashOfBytes(await file.arrayBuffer()) === hash;
-
-// A file of the store, which is named by its hash. ! Other bytes in its place would stay on the phone as the program: they are no answer.
-async function readByHash(connection, hash) {
-  const file = await connection.readProgramFile(`files/${hash}`);
-  if (!await hasHash(file, hash)) {
-    throw noAnswer(`other bytes than those of ${hash}`);
-  }
-  return file;
-}
-
-// From this many changed files, the pack (every file in one, zipped) arrives sooner than one file after the other.
-const FEWEST_FOR_PACK = 40;
-
-// Every file from the one pack: its bytes are the files one after the other, in the order of version.sizes.
-// → Map of path → its content
-async function downloadPack(connection, version) {
-  const zipped = await readByHash(connection, version.pack);
-  const all = await new Response(zipped.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
-  const contents = new Map();
-  let start = 0;
-  for (const [path, size] of Object.entries(version.sizes)) {
-    contents.set(path, all.slice(start, start + size));
-    start += size;
-  }
-  return contents;
-}
-
-// → Map of path → its content. onProgress gets how much is done, from 0 to 1.
-async function downloadOneByOne(connection, files, onProgress) {
-  const contents = new Map();
-  const waiting = [...files];
-  async function takeNext() {
-    while (waiting.length > 0) {
-      const [path, hash] = waiting.shift();
-      contents.set(path, await readByHash(connection, hash));
-      onProgress(contents.size / files.length);
-    }
-  }
-  await Promise.all(Array.from({ length: FILES_AT_ONCE }, takeNext));
-  return contents;
-}
 
 // The files of this version that the phone has already. → Map of path → its answer
 // ! Compared too: until 2026-12-25 a file was kept as it came, and other bytes would go along from version to version.
@@ -133,7 +62,7 @@ async function filesOnPhone(version) {
   const found = new Map();
   await Promise.all(samePaths.map(async (path) => {
     const answer = await caches.match(addressOf(path), { cacheName: kept.copy });
-    if (answer !== undefined && await hasHash(answer.clone(), version.files[path])) {
+    if (answer !== undefined && await hashOfBytes(await answer.clone().arrayBuffer()) === version.files[path]) {
       found.set(path, answer);
     }
   }));
@@ -150,6 +79,23 @@ async function removeCutCopies() {
   await Promise.all(cutCopies.map((name) => caches.delete(name)));
 }
 
+const FULL_KEY     = 'quartz.no-room';   // of this window: { pack, at }, the last version that the phone had no room for
+const TRY_AGAIN_MS = 10 * 60 * 1000;
+
+function noteNoRoom({ pack }) {
+  try {
+    sessionStorage.setItem(FULL_KEY, JSON.stringify({ pack, at: Date.now() }));
+  } catch (error) {
+    console.error(error);   // no room for that either: it is tried again sooner
+  }
+}
+
+// Did it find no room a moment ago, on the login page or here? Then he works for a while with the version that he has.
+export function hasJustFoundNoRoom({ pack }) {
+  const last = JSON.parse(sessionStorage.getItem(FULL_KEY));
+  return last !== null && last.pack === pack && isYoung(last.at, TRY_AGAIN_MS);
+}
+
 const NO_ROOM_TEXT = 'مساحة التخزين في هذا الجهاز ممتلئة، فلا مكان للبرنامج. احذف من الجهاز ما لا تحتاجه، ثم حاول مرة أخرى.';
 
 // Writes a version in a copy of its own. ! Its list comes last: from that moment on it is the one that opens.
@@ -162,6 +108,7 @@ async function writeCopy(version, files) {
   } catch (error) {
     console.error(error);   // each browser has a name of its own for a full phone
     await caches.delete(name);
+    noteNoRoom(version);
     throw new ActionError(NO_ROOM_TEXT, false, 'no_room');
   }
 }
@@ -195,20 +142,11 @@ async function isStillWanted(connection, version, before) {
 }
 
 // Brings the files of this version that the phone does not have, and makes it the one that opens.
-// before: keptVersion() from before the store was asked which version is the newest
-// The reason of the error is 'no_room' when the phone is full: the version before it is still there.
-export async function keepVersion(connection, version, before, onProgress) {
-  if (before?.pack === version.pack) {
-    return;
-  }
+async function putInPlace(connection, version, before, howToBring) {
   // 1. What is not on the phone is downloaded
   const found = await filesOnPhone(version);
-  const missing = Object.entries(version.files).filter(([path]) => !found.has(path));
-  const isPackBetter = missing.length >= FEWEST_FOR_PACK && 'DecompressionStream' in window;   // an iPhone before 16.4 does not have it
-  if (isPackBetter) {
-    onProgress(null);   // one file: nobody tells how much of it arrived
-  }
-  const contents = isPackBetter ? await downloadPack(connection, version) : await downloadOneByOne(connection, missing, onProgress);
+  const missing = Object.keys(version.files).filter((path) => !found.has(path));
+  const contents = await bringFiles(connection, version, missing, howToBring);
   const downloaded = [...contents].map(([path, content]) => [path, answerOf(path, content)]);
 
   // 2. The new version beside the one before it, which goes when no window works with it any more (shell/service-worker.js)
@@ -221,6 +159,24 @@ export async function keepVersion(connection, version, before, onProgress) {
     // ! until 2026-12-23 a phone had one copy, by this name alone, and its service worker looks there first: so it goes at once
     await caches.delete(PROGRAM_COPY);
   });
+  await forgetLoads();
+}
+
+// before: keptVersion() from before the store was asked which version is the newest · howToBring: { atOnce, onProgress } of bringFiles()
+// The reason of the error is 'no_room' when the phone is full: the version before it is still there.
+// ! The owner may stop the program for everybody while this window brings a version: what came after that goes too.
+export async function keepVersion(connection, version, before, howToBring) {
+  if (before?.pack === version.pack) {
+    return;
+  }
+  const wasTakenAway = isTakenAway();   // on a phone where the owner signed in while it is stopped
+  try {
+    await putInPlace(connection, version, before, howToBring);
+  } finally {
+    if (isTakenAway() && !wasTakenAway) {
+      await takeFilesAway();
+    }
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -233,7 +189,7 @@ const LAST_STOP_KEY = 'quartz.last-stop';   // the last stop that this phone kno
 // What belongs to the phone and to whoever is signed in, and stays: the secret that the owner approved it by, how he signs in, his locked
 // screen, what he answered about notifications, and the name and the picture of the app. What is his goes by signing out.
 const KEYS_THAT_STAY = ['quartz.device', 'quartz.session', 'quartz.pin-check', 'quartz.passkey', 'quartz.passkey-phone', 'quartz.passkey-asked',
-  'quartz.push', 'quartz.look'];
+  'quartz.push', 'quartz.look', TAKEN_KEY];
 
 // All the work on this phone. ! What was not sent yet is lost: the owner wants it so, whenever he stops the program for everybody.
 async function takeWorkAway() {
@@ -242,11 +198,17 @@ async function takeWorkAway() {
   keysOfWork.forEach((key) => phoneMemory.removeItem(key));
 }
 
+// Every version on this phone, and what has come of one that is not whole yet
+async function takeFilesAway() {
+  await Promise.all((await programCopies()).map((name) => caches.delete(name)));
+  await forgetLoads();
+}
+
 // The program is stopped: it goes from this phone, with all the work on it. Signing out comes right after.
 export async function takeProgramAway() {
-  await Promise.all((await programCopies()).map((name) => caches.delete(name)));
+  phoneMemory.setItem(TAKEN_KEY, 'yes');   // ! first: a window that is bringing a version looks for it when it has ended (keepVersion)
+  await takeFilesAway();
   await takeWorkAway();
-  phoneMemory.setItem(TAKEN_KEY, 'yes');
 }
 
 // A phone that was off or without internet while the program was stopped learns of it when he signs in again: then the work goes too.
