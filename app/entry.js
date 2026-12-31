@@ -30,6 +30,7 @@ import { explain } from './ui/windows.js';
 // newest, and so long for what that one has new. ! What came of it until then stays, and the program goes on bringing it (screens/new-version.js).
 const LONGEST_FOR_ANSWER_MS = 6000;
 const LONGEST_FOR_FILES_MS  = 4000;
+const LONGEST_FOR_WORKER_MS = 20_000;   // for the service worker of a new phone, once the program is there: then he may try again
 const LOADS_AT_ONCE = 8;   // so many come soonest: each keeps the store busy for about half a second before its first byte
 
 let isSignedIn = false;
@@ -106,15 +107,30 @@ async function tellNoRoom(version) {
   });
 }
 
-// The service worker gives the program its files from the phone (shell/service-worker.js).
+const NO_WORKER_TEXT     = 'لم يكتمل تجهيز البرنامج على هذا الجهاز. تأكد من الإنترنت، ثم حاول مرة أخرى.';
+const WRONG_BROWSER_TEXT = 'لا يستطيع هذا المتصفح فتح البرنامج. افتح الرابط نفسه في متصفح Safari أو Chrome.';
+
+// The service worker gives the program its files from the phone (shell/service-worker.js). → a promise: one is at work, this one or the one that
+// the phone had before. It fails only on a new phone, e.g. while the host is in trouble; his next try asks for it once more.
 // ! Only a page that stays asks for it. When the page goes away while it is being installed, Safari's engine may forget to tell it so: it is never
 // ready then, and the first opening on a new phone stood still for ever.
-const startServiceWorker = () => navigator.serviceWorker.register(`${HOME}service-worker.js`);
+async function startServiceWorker() {
+  try {
+    await navigator.serviceWorker.register(`${HOME}service-worker.js`);
+  } catch (error) {
+    console.error(error);   // each browser has words of its own for what went wrong
+    if (await navigator.serviceWorker.getRegistration() === undefined) {
+      throw new ActionError(NO_WORKER_TEXT, true);
+    }
+  }
+  await navigator.serviceWorker.ready;
+}
 
 // A page that is only «جارٍ التحميل…»: when its work ends, the program opens in its place.
 const openingPage = {
   load: async () => {
-    startServiceWorker();
+    const serving = startServiceWorker();
+    serving.catch(() => {});   // told below, where it is waited for
     const kept = await keptVersion();
     const its = app.connection.sessionMark();   // the answer who is signed in is about this session of the phone
     let version;
@@ -142,7 +158,7 @@ const openingPage = {
         await tellNoRoom(version);
       }
     }
-    await navigator.serviceWorker.ready;   // it gives the program its files
+    await within(LONGEST_FOR_WORKER_MS, serving);
     await leaveOwnEntry();                 // the program takes the place of the entry that this page was opened on (ui/address.js)
     location.replace(PROGRAM_PAGE);
     await new Promise(() => {});   // nothing more to draw here
@@ -193,6 +209,9 @@ async function findLook() {
 // «جارٍ التحميل…» too: the first page on a phone where nobody is signed in.
 const lookPage = {
   load: async () => {
+    if (!('serviceWorker' in navigator)) {   // e.g. the browser inside another app of an iPhone: he reads it before he signs in there
+      throw new ActionError(WRONG_BROWSER_TEXT);
+    }
     const found = await findLook();
     if (found !== null) {
       await keepLook(found);
@@ -204,7 +223,7 @@ const lookPage = {
       location.replace(`${rightPage}${location.hash}`);
       await new Promise(() => {});   // nothing more to draw here
     }
-    startServiceWorker();
+    startServiceWorker().catch(() => {});   // the first try: whoever has signed in asks for it again, and reads why it doesn't come
     if (look !== null) {
       showBrand(look);
     }

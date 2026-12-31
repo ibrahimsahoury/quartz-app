@@ -15,7 +15,7 @@
 import { isYoung } from './age.js';
 import { BEFORE_RESTORE, noAnswer } from './errors.js';
 import { hashOf } from './hash.js';
-import { isRightAnswer } from './right-answers.js';
+import { isAnswerOfDone } from './right-answers.js';
 
 const LIST_KEY  = 'quartz.unanswered';
 const SAME_MS   = 15 * 60 * 1000;            // not longer: the same amount from the same customer tomorrow is another payment
@@ -53,11 +53,11 @@ const NAMES = {
 const FATES = ['saved', 'nothing', 'unknown'];
 
 // name: the action that it was sent with · askWhatBecameOf(requestId): the database's what_became_of() → { was, answer }
-// ! «saved» comes with what the action answered then, and is believed with that alone. (Only what makes a paper is asked about: the database remembers a
+// ! «saved» comes with what the action answered when it was done, and is believed with that alone. (Only what makes a paper is asked about: the database remembers a
 //   definition, and what has nothing to say, in another form than it answers with.)
 export async function fateOf(name, requestId, askWhatBecameOf) {
   const fate = await askWhatBecameOf(requestId);
-  const isKnown = FATES.includes(fate?.was) && (fate.was !== 'saved' || isRightAnswer(name, fate.answer));
+  const isKnown = FATES.includes(fate?.was) && (fate.was !== 'saved' || isAnswerOfDone(name, fate.answer));
   if (!isKnown) {
     throw noAnswer(fate);
   }

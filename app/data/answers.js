@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📄 app/data/answers.js — what the server answered, each answer by its question, for as long as the program is open (memory.js).
 //  An answer: { text, askedAt, step, timesForgotten: when it was asked, moment: the one at which it was true, or else the one known when it was
-//  asked, trueAt: the moments at which this text was surely true }
+//  asked, trueAt: the moments at which this text was surely true, brought: the questions that were answered with it (questions.js, 3) }
 // ══════════════════════════════════════════════════════════════════════
 import { isYoung } from './age.js';
 
@@ -34,15 +34,16 @@ export function createAnswers(now) {
     }
   }
 
-  // told: what a question was answered with · itsMoment: at which it was true, or null when nobody knows. asked: when it was asked. → the answer
-  function answerOf(question, told, itsMoment, asked) {
+  // told: what a question was answered with · itsMoment: at which it was true, or null when nobody knows. asked: when it was asked ·
+  // brought: the questions that were answered with it. → the answer
+  function answerOf(question, told, itsMoment, asked, brought = []) {
     const text = JSON.stringify(told ?? null);
     const kept = answers.get(question);
     const trueAt = kept?.text === text ? kept.trueAt : new Set();   // the same text was true at the same moments
     if (itsMoment !== null) {
       trueAt.add(itsMoment);
     }
-    return { ...asked, text, moment: itsMoment ?? asked.moment, trueAt };
+    return { ...asked, text, moment: itsMoment ?? asked.moment, trueAt, brought };
   }
 
   // ! Nobody signed out since it was asked, and a slow answer never replaces a newer one

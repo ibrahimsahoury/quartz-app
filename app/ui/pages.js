@@ -29,6 +29,7 @@ import { rememberHeights } from './card-heights.js';
 import { drawAnew } from './drawn-anew.js';
 import { watchFinger } from './finger.js';
 import { html } from './html.js';
+import { wholeText } from './long-table.js';
 import { isFromBeforeRestore, openedPageAt } from './opened-page.js';
 import { createMoves } from './page-moves.js';
 import { failureBox, loadingBox, oldPageLine } from './parts.js';
@@ -143,7 +144,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
 
   // What the page shows at this moment, without the line over it. ! Not what was drawn last: his tick changes the page without a drawing.
   // '': nothing was read for this address yet, so what stands there is not its own.
-  const wholeText = () => (opened.reading === null ? '' : pages.current.render().text);
+  const wholePage = () => (opened.reading === null ? '' : wholeText(pages.current.render()));
 
   // ! What stands on the page may be old, or be read anew right now: a tap on it waits until that is known. → a function that finds what to act
   // on then, or null: the page was drawn anew meanwhile, and shows something else there, so he looks at it first (ui/pressed.js).
@@ -153,7 +154,7 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     const { visit, isAfterHisSave: isBeforeHisSave } = opened;
     const drawing = drawings;
     const isOneRecord = openAddress().includes('/');
-    const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? wholeText : null, isBeforeHisSave });
+    const pressed = rememberPressed(element, view, { wholePage: isOneRecord ? wholePage : null, isBeforeHisSave });
     waitingTaps += 1;
     try {
       if (opened.doubts === 0) {

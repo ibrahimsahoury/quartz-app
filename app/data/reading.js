@@ -47,13 +47,14 @@ export const readMoment = (supabase) => askDatabase(supabase, 'moment_now', {});
 const PAGE_ROWS = 1000;
 const MOST_TRIES = 5;
 
-// One answer of Supabase: the rows from this place on.
-async function readPage(supabase, source, { columns = '*', orderBy = ['id'], filter = (query) => query }, from) {
+// One answer of Supabase: the rows from this place on, or the last ones alone (questions.js: fewer than PAGE_ROWS, the last one first).
+async function readPage(supabase, source, { columns = '*', orderBy = ['id'], last, filter = (query) => query }, from) {
+  const [start, end] = last ?? [from, from + PAGE_ROWS];
   let query = filter(supabase.from(source).select(columns));
   for (const column of orderBy) {
-    query = query.order(column);
+    query = query.order(column, { ascending: last === undefined });
   }
-  const rows = readSomething(await query.range(from, from + PAGE_ROWS - 1));
+  const rows = readSomething(await query.range(start, end - 1));
   if (!Array.isArray(rows)) {
     throw noAnswer(rows);
   }

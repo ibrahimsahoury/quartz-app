@@ -14,6 +14,7 @@
 //    3. WHAT HAS COME
 //    4. BRINGING
 // ══════════════════════════════════════════════════════════════════════
+import { isYoung } from './age.js';
 import { isObject, noAnswer } from './errors.js';
 import { hashOfBytes } from './hash.js';
 
@@ -86,19 +87,38 @@ function loadsFor(version, missing) {
 // ──────────────────────────────────────────────────────────────────────
 const COMING = 'quartz-coming';                  // what came of a version that is not whole yet, each load under its hash
 const placeOf = (hash) => `/coming/${hash}`;     // from the root: the login page and the program are at two addresses, and mean the same place
+const KEPT_AT = 'x-kept-at';                     // of a load: when it came, by the phone's clock
+const LONGEST_KEPT_MS = 24 * 60 * 60 * 1000;
 
 // ! A phone without room for it goes on without: it holds what came in the memory, and the next time it comes once more.
 async function keepLoad(hash, came) {
   try {
     const place = await caches.open(COMING);
-    await place.put(placeOf(hash), new Response(came));
+    await place.put(placeOf(hash), new Response(came, { headers: { [KEPT_AT]: String(Date.now()) } }));
   } catch (error) {
     console.error(error);   // each browser has a name of its own for a full phone
   }
 }
 
-// The version stands on the phone whole, or the program is taken away.
-export const forgetLoads = () => caches.delete(COMING);
+// This version stands on the phone whole: its loads go, and with them whatever came longer than a day ago, of a version that nobody ended.
+// ! No more than that: another window may be bringing a newer one, or have been closed in the middle of it, and goes on from what has come.
+export async function forgetLoadsOf({ files, groups = [] }) {
+  if (!await caches.has(COMING)) {
+    return;   // ! nothing could be kept: a full phone may refuse even an empty place, and the version stands there whole
+  }
+  const itsPlaces = [...Object.values(files), ...groups.map(({ hash }) => hash)].map(placeOf);
+  const place = await caches.open(COMING);
+  const isOver = async (load) => {
+    const cameAt = Number((await place.match(load))?.headers.get(KEPT_AT));   // not a number when another window has just taken it away
+    return itsPlaces.includes(new URL(load.url).pathname) || !isYoung(cameAt, LONGEST_KEPT_MS);
+  };
+  const loads = await place.keys();
+  const areOver = await Promise.all(loads.map(isOver));
+  await Promise.all(loads.filter((_load, index) => areOver[index]).map((load) => place.delete(load)));
+}
+
+// The program is taken off this phone.
+export const forgetAllLoads = () => caches.delete(COMING);
 
 // What the store holds under this hash, from the phone when it came before. ! Other bytes in its place would stay on the phone as the program: they
 // are no answer.

@@ -71,6 +71,19 @@ body{overflow-wrap:break-word}
 .wrap[data-route="approvals"] .nt-gh{justify-content:center}
 .wrap[data-route="approvals"] .nt-item{border-radius:16px;padding:14px 16px;align-items:center;text-align:center}
 
+/* under «النوع» in the form of a supplier: a new kind, and the window of all of them */
+.pp-kindacts{display:flex;gap:8px;margin-top:-4px}
+.pp-kindacts>.btn{flex:1 1 0;min-width:0}
+
+/* the lists of the definitions: «إضافة» is round and in the corner beside the title, on the same spot of every page, and the other buttons stand in the
+   middle under it. ! The title keeps clear of the corner on both sides, so it stays in the middle */
+.head.of-list{position:relative;justify-content:center}
+.head.of-list>.ht{flex:1 1 100%;min-height:62px;padding-inline:70px;display:flex;flex-direction:column;justify-content:center}
+.head.of-list>.hacts{flex:1 1 100%;justify-content:center}
+.btn.add-round{position:absolute;top:0;inset-inline-end:0;width:62px;height:62px;min-height:0;padding:0;border-radius:50%;flex-direction:column;gap:0;
+  font-size:12px;line-height:16px}
+.btn.add-round svg{width:24px;height:24px}
+
 /* «التقارير», «التعريفات» and the two pages of purchases, on a phone: two tiles in a row, and the last of an odd number is as wide as both, as drawn.
    ! By its place, never by its name: whoever may open some of them only has other tiles at the end. ! And on a phone alone: on a wider screen every
    tile is as wide as its neighbours, also where two stand in a row there too («التقارير» on every screen, the purchases up to 760) */
@@ -172,6 +185,7 @@ button.card .cbody{width:100%}
 
 /* the results of a statement, under its box */
 :is([data-results],.rc-stmts){display:flex;flex-direction:column;gap:16px;min-width:0}   /* what a search found: its count and its cards; the suppliers' statements */
+.toolbar>[data-files]:empty{display:none}   /* the file buttons of a statement, while its accounts are still being read: no room between the others */
 
 /* thin words that are pressed: a finger may miss them by a little */
 .crumbs button,.linkb,.wr-name{position:relative}

@@ -117,12 +117,22 @@ const RIGHT_ANSWERS = {
   my_notifications:        isList,
 };
 
+// What cannot be undone is asked about when its answer gets lost, and these answer also when nothing was done: a PIN that is not his, or what stands in
+// the way. ! That is told at once, and the database writes nothing down of it: with «saved» comes the answer of a work that was done, this one alone.
+const DONE = oneOf('done');
+const ANSWERS_WHEN_DONE = {
+  restore_backup: DONE, reset_movements: DONE, reset_openings: DONE, clear_everything: DONE, close_year: holding({ result: oneOf('closed') }),
+};
+
 // ──────────────────────────────────────────────────────────────────────
 //  3. IS IT THE ANSWER?
 // ──────────────────────────────────────────────────────────────────────
 // answer: what came for this action under a yes, and its status. An action without a line here only reads, for a page: it is asked together with what else
 // the page needs (read_together), and that has one.
 export const isRightAnswer = (name, answer, status) => RIGHT_ANSWERS[name]?.(answer, status) ?? true;
+
+// Is this what the action answered when it was done? Asked of what comes with «saved» (fateOf in unanswered.js)
+export const isAnswerOfDone = (name, answer) => ANSWERS_WHEN_DONE[name]?.(answer) ?? isRightAnswer(name, answer);
 
 // A new row of a table, which the database makes without a word
 const MADE = 201;

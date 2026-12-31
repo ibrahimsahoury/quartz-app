@@ -13,6 +13,8 @@
 //    4. THE KEYBOARD UNDER A WINDOW OR A NOTICE
 //    5. DRAWING
 // ══════════════════════════════════════════════════════════════════════
+import { html } from './html.js';
+import { drawUntil } from './long-table.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. THE BOXES OF A PAGE
@@ -111,15 +113,22 @@ const PLACE_MARKS = ['data-index', 'data-place'];
 
 const marksOn = (button) => [...button.attributes].filter(({ name }) => name.startsWith('data-'));
 
-// → a function that gives all the buttons in the view that are like this one: on the same page (data-route, ui/pages.js) or in a window as this one
-// is, with the same marks (data-…) and no others, at whatever place
+// → { find(): all the buttons in the view that are like this one: on the same page (data-route, ui/pages.js) or in a window as this one is, with the
+//   same marks (data-…) and no others, at whatever place, row: by what ui/long-table.js knows a row that isn't drawn yet and may have one of them }
 // ! The browser finds them by itself. A page may have three thousand buttons, and to compare the marks of each here took 30 times as long.
+// ! None of an unseen place: the row in it only keeps the columns of a long table as wide as they will be.
 function buttonsLike(button, view) {
   const marks = marksOn(button);
-  const selector = marks.filter(({ name }) => !PLACE_MARKS.includes(name)).map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`).join('');
+  const known = marks.filter(({ name }) => !PLACE_MARKS.includes(name));
+  const selector = known.map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`).join('');
+  const written = known.map(({ name, value }) => (value === '' ? name : html`${name}="${value}"`.text));
   const pageOf = (one) => one.closest('[data-route]')?.dataset.route;
   const page = pageOf(button);
-  return () => [...view.querySelectorAll(selector)].filter((other) => marksOn(other).length === marks.length && pageOf(other) === page);
+  return {
+    find: () => [...view.querySelectorAll(`${selector}:not([data-more-rows] *)`)]
+      .filter((other) => marksOn(other).length === marks.length && pageOf(other) === page),
+    row: { isPlace: (unseen) => pageOf(unseen) === page, isRow: (text) => written.every((mark) => text.includes(mark)) },
+  };
 }
 
 // ! A key that he holds down presses again and again. It pressed the button that is gone, once, and not the new one that has the keyboard now.
@@ -133,17 +142,22 @@ function dropHeldKey(event) {
 // → giveBack(), for when the page was drawn anew: the button that had the keyboard has it again. When it is gone, nothing has it.
 // view: only a button in there; without it any one on the screen.
 // ! There must be as many of them as before. When one line went, its «×» is that of the next line now: his next Enter would take that one too.
+// ! He may have gone up from it since then: a long list is drawn as far as he looks, and now as far as that button too.
 export function rememberKeyboard(view = document.body) {
   const button = document.activeElement;
   if (button?.matches?.(BUTTONS) !== true || !view.contains(button)) {
     return () => {};
   }
-  const findAlike = buttonsLike(button, view);
-  const before = findAlike();
+  const alike = buttonsLike(button, view);
+  const before = alike.find();
   const isRingSeen = button.matches(':focus-visible');   // not after a finger or a mouse: then none comes now either
   return () => {
-    const now = findAlike();
-    if (now.length !== before.length || document.activeElement !== document.body) {   // or a screen put the keyboard into a box itself
+    if (document.activeElement !== document.body) {   // a screen put the keyboard into a box itself
+      return;
+    }
+    drawUntil(() => alike.find().length >= before.length, alike.row);
+    const now = alike.find();
+    if (now.length !== before.length) {
       return;
     }
     const same = now[before.indexOf(button)];
@@ -235,7 +249,7 @@ function exchange(view, content, isSamePage) {
 export function drawAnew(view, content, isSamePage) {
   const giveBack = isSamePage ? rememberKeyboard(view) : () => {};
   exchange(view, content, isSamePage);
-  queueMicrotask(giveBack);   // ! not at once: a button far down a long list is drawn a moment after the page (ui/long-table.js)
+  queueMicrotask(giveBack);   // ! not at once: a long list is drawn as far as he looks a moment after the page (ui/long-table.js)
 }
 
 // ════════════════════════════ END OF FILE ════════════════════════════

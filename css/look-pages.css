@@ -247,7 +247,6 @@
 /* ──────────────────────────────────────────────────────────────────
    8. الأصناف · ITEMS
    ────────────────────────────────────────────────────────────────── */
-.wrap[data-route="items"] .head .hacts{justify-content:flex-start}
 .it-toolbar{gap:16px}
 .it-toolbar .trow{gap:16px}
 .it-toolbar .trow .seg{flex:1 1 100%;justify-content:center;gap:9px}

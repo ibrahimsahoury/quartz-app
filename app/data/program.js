@@ -17,12 +17,12 @@ import { ActionError } from './errors.js';
 import { hashOfBytes } from './hash.js';
 import { phoneMemory } from './phone-memory.js';
 import { ifPossible, removeAllFromPhone } from './phone-store.js';
-import { bringFiles, forgetLoads, newestVersion, VERSION_FILE } from './program-download.js';
+import { bringFiles, forgetAllLoads, forgetLoadsOf, newestVersion, VERSION_FILE } from './program-download.js';
 
 // ──────────────────────────────────────────────────────────────────────
 //  1. WHAT IS ON THE PHONE
 // ──────────────────────────────────────────────────────────────────────
-const PROGRAM_COPY = 'quartz-program';        // how the name of every copy begins. e.g. 'quartz-program-1766480000000', the moment it was made
+const PROGRAM_COPY = 'quartz-program';        // how the name of every copy begins: newName()
 export const LOGIN_COPY = 'quartz-login';     // the files of the login page: shell/service-worker.js fills this one itself
 
 // The address that everybody is given: the login page. Every page tells how far above itself it is (data-home)
@@ -98,9 +98,21 @@ export function hasJustFoundNoRoom({ pack }) {
 
 const NO_ROOM_TEXT = 'مساحة التخزين في هذا الجهاز ممتلئة، فلا مكان للبرنامج. احذف من الجهاز ما لا تحتاجه، ثم حاول مرة أخرى.';
 
+// → a name that no copy has, e.g. 'quartz-program-1766480000000', the moment it was made.
+// ! That moment alone is not enough: a phone's clock may be set back. The new version would be written over one that works, and when the phone is
+// full, that one would be deleted with it.
+async function newName() {
+  const taken = await caches.keys();
+  let moment = Date.now();
+  while (taken.includes(`${PROGRAM_COPY}-${moment}`)) {
+    moment += 1;
+  }
+  return `${PROGRAM_COPY}-${moment}`;
+}
+
 // Writes a version in a copy of its own. ! Its list comes last: from that moment on it is the one that opens.
 async function writeCopy(version, files) {
-  const name = `${PROGRAM_COPY}-${Date.now()}`;
+  const name = await newName();
   try {
     const copy = await caches.open(name);
     await Promise.all([...files].map(([path, answer]) => copy.put(addressOf(path), answer)));
@@ -159,7 +171,7 @@ async function putInPlace(connection, version, before, howToBring) {
     // ! until 2026-12-23 a phone had one copy, by this name alone, and its service worker looks there first: so it goes at once
     await caches.delete(PROGRAM_COPY);
   });
-  await forgetLoads();
+  await forgetLoadsOf(version);
 }
 
 // before: keptVersion() from before the store was asked which version is the newest · howToBring: { atOnce, onProgress } of bringFiles()
@@ -201,7 +213,7 @@ async function takeWorkAway() {
 // Every version on this phone, and what has come of one that is not whole yet
 async function takeFilesAway() {
   await Promise.all((await programCopies()).map((name) => caches.delete(name)));
-  await forgetLoads();
+  await forgetAllLoads();
 }
 
 // The program is stopped: it goes from this phone, with all the work on it. Signing out comes right after.

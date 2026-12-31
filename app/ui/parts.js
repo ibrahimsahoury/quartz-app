@@ -12,6 +12,7 @@ import { countText } from './counts.js';
 import { html, wholeNumbers } from './html.js';
 import { smallIcon } from './icons.js';
 import { longBody, widestCells } from './long-table.js';
+import { DEFINITIONS } from './places.js';
 import { BALANCE_DIGITS, clockText, dayText } from './text.js';
 
 // ──────────────────────────────────────────────────────────────────────
@@ -60,7 +61,9 @@ const opening = ({ go, act }) => (act === undefined ? html`data-go="${go}"` : ht
 const pathStep = (words, isFirst) => (isFirst ? words : html`<span class="step"><span class="sep" aria-hidden="true">‹</span>${words}</span>`);
 
 // parent: the page above, or null for a main page. here: its name in the path, when it is not the title. under: a line under the title.
-export function pageHead({ title, parent = null, here = title, buttons = null, under = null }) {
+// add: may he add something here? Then the round «إضافة» stands in the corner beside the title, at the same place on every page, and `buttons`
+// stand in the middle under the title.
+export function pageHead({ title, parent = null, here = title, buttons = null, under = null, add = false }) {
   const path = parent && html`
     <div class="crumbbar">
       <button type="button" class="btn back" ${opening(parent)}>${smallIcon('back')}رجوع</button>
@@ -69,7 +72,10 @@ export function pageHead({ title, parent = null, here = title, buttons = null, u
         ${pathStep(html`<span class="cur">${wholeNumbers(here)}</span>`, false)}</nav>
     </div>`;
   return html`${path}
-    <div class="head"><div class="ht"><h1>${wholeNumbers(title)}</h1>${under && html`<p class="sub">${wholeNumbers(under)}</p>`}</div>${buttons && html`<div class="hacts">${buttons}</div>`}</div>`;
+    <div class="head ${parent === DEFINITIONS && 'of-list'}">
+      <div class="ht"><h1>${wholeNumbers(title)}</h1>${under && html`<p class="sub">${wholeNumbers(under)}</p>`}</div>
+      ${add && addButton()}${buttons && html`<div class="hacts">${buttons}</div>`}
+    </div>`;
 }
 
 // «+ 5 −»: a quantity changed by a tap (the actions `more` and `fewer`) or typed. box: html`…`, the attributes of its box
@@ -77,9 +83,7 @@ export const qtyStepper = (box) => html`<span class="stepper nv-step"><button ty
   <input type="text" name="qty" inputmode="numeric" data-takes="pieces" autocomplete="off" aria-label="الكمية" ${box}>
   <button type="button" data-act="fewer" aria-label="إنقاص الكمية">−</button></span>`;
 
-export function addButton() {
-  return html`<button type="button" class="btn primary" data-act="add">${smallIcon('plus')}إضافة</button>`;
-}
+const addButton = () => html`<button type="button" class="btn primary add-round" data-act="add">${smallIcon('plus')}<span>إضافة</span></button>`;
 
 export function tile({ go, title, image, count = '' }) {
   return html`<div class="tile hub" role="button" tabindex="0" data-go="${go}">

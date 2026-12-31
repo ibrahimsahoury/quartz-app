@@ -8,7 +8,9 @@
 //  What he types is not among it, and goes along with its box (ui/drawn-anew.js).
 //  After something that he saved himself he knows that the page is about to change, and the same button is enough: e.g. he takes one advance, and
 //  presses «إضافة دفعة مقدمة» for the next one while the account is still being read.
+//  ! A long list is compared with all of its rows, drawn or not (ui/long-table.js): how far he looked changes nothing, and what changed far under it does.
 // ══════════════════════════════════════════════════════════════════════
+import { wholeHtmlOf } from './long-table.js';
 
 // What changes by itself, and shows him nothing else: a photo gets a new address with every reading, a button that works is marked, a card
 // remembers its height (ui/card-heights.js).
@@ -45,7 +47,7 @@ function goUp(element, steps) {
   return above;
 }
 
-const PRESSABLE = '[data-act], [data-submit]';
+const PRESSABLE = ':is([data-act], [data-submit]):not([data-more-rows] *)';   // none of an unseen place (ui/long-table.js)
 // The marks of a button or a form, but not that it is being sent right now (submitForm in ui/windows.js)
 const marksOf = (element) => JSON.stringify({ ...element.dataset, isBusy: undefined });
 
@@ -58,7 +60,8 @@ export function rememberPressed(button, view, { wholePage, isBeforeHisSave }) {
   const place = buttonsLikeIt().indexOf(button);
   const steps = stepsToCard(button, view);
   const isAllLookedAt = wholePage !== null && !isBeforeHisSave;
-  const lookedAt = (pressed) => lookOf(isAllLookedAt ? wholePage() : goUp(pressed, steps)?.outerHTML);
+  const cardText = (card) => (card === null ? undefined : wholeHtmlOf(card));
+  const lookedAt = (pressed) => lookOf(isAllLookedAt ? wholePage() : cardText(goUp(pressed, steps)));
   const lookBefore = lookedAt(button);
   // ! An index names only a place: after his save another line may stand there, so its card must still look the same.
   const isEnough = isBeforeHisSave && button.dataset.index === undefined;

@@ -10,8 +10,9 @@
 //    connection.readRows(source, options) · readRowsOf(source, column, ids, options) · countRows(source, { filter }): how many they are
 //    connection.readYear() · inYear(id): the same connection for a page, in a closed year that he looks at; null is the open one
 //    connection.readMoment(): one text for as long as nobody saves anything (memory.js)
-//    connection.gathered.readRows(…), readRowsOf(…), countRows(…), readYear(), runAction(…): the same questions, gathered with what else is asked in this
-//      turn into one request, each → { told: its answer, moment: at which it was true, or null } (together.js) · tellsMoments(): is it so by now?
+//    connection.gatheredFor(whose).readRows(…), readRowsOf(…), countRows(…), readYear(), runAction(…): the same questions, gathered with what else that
+//      reading asks in this turn into one request, each → { told: its answer, moment: at which it was true, or null } (together.js) ·
+//      tellsMoments(): is it so by now?
 //    connection.readProgramFile(path): a file of the program itself, for the login page
 //    connection.askAssistant({ task, photo, or sound and its sound_type, choices, color_letters }): what is read in a photo, or heard in a recording
 //    connection.readPushKey(): the key that a phone agrees to when it wants notifications (push.js)
@@ -308,21 +309,21 @@ export function createConnection({ supabase, session, storage, deviceLabel }) {
     const isHis = (query) => (yearId === null ? query.is('closed_at', null) : query.eq('id', yearId));
     const ofYear = ['business_years', { columns: YEAR_COLUMNS, filter: isHis }];
     // question: in the words of the door for several questions, or null (questions.js)
-    const gather = (question, askAlone) => asked.reading(() => together.ask(yearId, question, askAlone));
+    const gather = (whose, question, askAlone) => asked.reading(() => together.ask(yearId, question, askAlone, whose));
     return {
       // the row of business_years that every page works with
       readYear:   () => asked.reading(() => readRows(rows, ...ofYear).then(theYear)),
       readRows:   (source, options) => asked.reading(() => readRows(rows, source, options)),
       readRowsOf: (source, column, ids, options) => asked.reading(() => readRowsOf(rows, source, column, ids, options)),
       countRows:  (source, options) => asked.reading(() => countRows(rows, source, options)),
-      gathered: {
-        readYear:   () => gather(rowsQuestion(...ofYear), () => readRows(rows, ...ofYear)).then(({ told, moment }) => ({ told: theYear(told), moment })),
-        readRows:   (source, options) => gather(rowsQuestion(source, options), () => readRows(rows, source, options)),
+      gatheredFor: (whose) => ({
+        readYear:   () => gather(whose, rowsQuestion(...ofYear), () => readRows(rows, ...ofYear)).then(({ told, moment }) => ({ told: theYear(told), moment })),
+        readRows:   (source, options) => gather(whose, rowsQuestion(source, options), () => readRows(rows, source, options)),
         readRowsOf: (source, column, ids, options) =>
-          gather(rowsQuestion(source, options, column, ids), () => readRowsOf(rows, source, column, ids, options)),
-        countRows:  (source, options) => gather(countQuestion(source, options), () => countRows(rows, source, options)),
-        runAction:  (name, values) => gather(actionQuestion(name, values), () => askDatabase(rows, name, values)),
-      },
+          gather(whose, rowsQuestion(source, options, column, ids), () => readRowsOf(rows, source, column, ids, options)),
+        countRows:  (source, options) => gather(whose, countQuestion(source, options), () => countRows(rows, source, options)),
+        runAction:  (name, values) => gather(whose, actionQuestion(name, values), () => askDatabase(rows, name, values)),
+      }),
       readMoment: () => asked.reading(() => readMoment(rows)),
       // moment: what the page of a save says (data/said-moment.js)
       saveRow:    (table, row, moment) => asked.saving(() =>

@@ -50,6 +50,7 @@
  "app/ui/page-moves.js",
  "app/ui/pages.js",
  "app/ui/parts.js",
+ "app/ui/places.js",
  "app/ui/pressed.js",
  "app/ui/taps.js",
  "app/ui/text.js",

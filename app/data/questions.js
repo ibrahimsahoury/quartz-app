@@ -6,6 +6,12 @@
 //  `take` of that other one's rows, e.g. the lines of the papers of a list: { source: 'invoice_lines_view', column: 'invoice_id', take: 'id' }.
 //  Whoever reads the papers says that he will ask for it (readRows(…, { brings: [LINES] })), and it comes in the same request. Then he asks for
 //  it as ever, with readHanging(connection, papers, LINES), and finds it on the phone; where nothing came with the papers, the server is asked.
+//
+//  A question for the last rows alone: readRows(…, { orderBy, last: [from, to] }). Counted from the end of that order, and the last one comes first,
+//  e.g. [0, 60] = the 60 newest papers, [60, 120] = the 60 before them. So the first cards of a list don't wait until the list itself is here.
+//
+//  A question for the papers of a whole year says so: readRows(…, { isLong: true }). On a slow phone its answer takes seconds, so whatever stands beside
+//  it on the page is asked for in the same request (memory.js, foresee).
 // ══════════════════════════════════════════════════════════════════════
 //  CONTENTS
 //    1. WHAT A FILTER ASKS FOR
@@ -39,8 +45,8 @@ function callsOf(filter) {
 //  2. AS A TEXT
 // ──────────────────────────────────────────────────────────────────────
 // One text for one question, the same every time it is asked. of: what readRowsOf() adds, the column and its ids (idsOf)
-export const questionOf = (yearId, source, { columns, orderBy, filter = () => {} } = {}, ...of) =>
-  JSON.stringify([yearId, source, columns, orderBy, callsOf(filter), ...of]);
+export const questionOf = (yearId, source, { columns, orderBy, last, filter = () => {} } = {}, ...of) =>
+  JSON.stringify([yearId, source, columns, orderBy, last, callsOf(filter), ...of]);
 
 // Each id once and in one order: the same rows are the same question, in whatever order they stood
 export const idsOf = (ids) => [...new Set(ids)].sort();
@@ -57,10 +63,13 @@ export const textsOn = (yearId, rows, brings = []) =>
   brings.map(({ source, column, take, options }) => questionOf(yearId, source, options, column, idsIn(rows, take)));
 
 // What came together with these rows, as if each had been asked for by itself. brought: the answers to `brings`, in its order:
-// [{ told: its rows, brought: what came with those }]. → [[the text of the question, its rows]]
+// [{ told: its rows, brought: what came with those }]. → [{ question: its text, told: its rows, brought: the texts of what came with those }]
 export function broughtWith(yearId, rows, brings = [], brought = []) {
   const texts = textsOn(yearId, rows, brings);
-  return brought.flatMap(({ told, brought: more }, index) => [[texts[index], told], ...broughtWith(yearId, told, brings[index].options?.brings, more)]);
+  return brought.flatMap(({ told, brought: more }, index) => {
+    const withIt = broughtWith(yearId, told, brings[index].options?.brings, more);
+    return [{ question: texts[index], told, brought: withIt.map(({ question }) => question) }, ...withIt];
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -77,12 +86,12 @@ function hangingQuestion({ source, column, take, options }) {
 
 // Rows, as that door takes them; hangsBy and brings are for together.js. of: the column and its ids, for readRowsOf().
 // → null: that door has no words for it, e.g. for columns of another table inside the row ('items(name)'); it is asked alone then.
-export function rowsQuestion(source, { columns = '*', orderBy = ['id'], filter = () => {}, brings = [] } = {}, ...of) {
+export function rowsQuestion(source, { columns = '*', orderBy = ['id'], last, filter = () => {}, brings = [] } = {}, ...of) {
   const names = columns.split(',').map((name) => name.trim());
   const where = [...(of.length > 0 ? [['in', ...of]] : []), ...callsOf(filter)];
   const hanging = brings.map(hangingQuestion);
   const isSaid = names.every((name) => PLAIN_NAME.test(name)) && where.every(([verb]) => KNOWN_VERBS.includes(verb)) && !hanging.includes(null);
-  return isSaid ? { source, columns: names, where, order: orderBy, brings: hanging } : null;
+  return isSaid ? { source, columns: names, where, order: orderBy, ...(last && { last }), brings: hanging } : null;
 }
 
 // How many rows these would be. → null: as rowsQuestion()
