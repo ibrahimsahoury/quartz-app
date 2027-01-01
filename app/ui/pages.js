@@ -177,8 +177,9 @@ export function createPages({ view, findPage, beforeShowing, onShown }) {
     };
   }
 
-  // Tabs, chips and tiles only change what the page shows, and + and − what stands in a box: they never wait.
-  const isSure = (element) => (opened.doubts === 0 && !isFromBeforeRestore(opened)) || element.matches('[aria-pressed], .stepper button');
+  // Tabs, chips, tiles, + and − only change what he sees: they never wait. Nor does the file of a sheet: it goes by what stood chosen at his press (note 434).
+  const isSure = (element) => (!isFromBeforeRestore(opened) && (opened.doubts === 0 || element.matches('[data-act="saveFile"]')))
+    || element.matches('[aria-pressed], .stepper button');
 
   // For the tabs and boxes of the page. ! As long as there is nothing to draw, e.g. its first answer is still on the way, it waits for that.
   function redraw() {

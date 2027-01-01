@@ -176,12 +176,15 @@ async function putInPlace(connection, version, before, howToBring) {
 
 // before: keptVersion() from before the store was asked which version is the newest · howToBring: { atOnce, onProgress } of bringFiles()
 // The reason of the error is 'no_room' when the phone is full: the version before it is still there.
+// ! There is nothing to do when the phone keeps this version now. That it did so `before` tells nothing: another window may have brought one since
+//   that is withdrawn by now, and that one went on opening (note 437).
 // ! The owner may stop the program for everybody while this window brings a version: what came after that goes too.
 export async function keepVersion(connection, version, before, howToBring) {
-  if (before?.pack === version.pack) {
+  const wasTakenAway = isTakenAway();   // on a phone where the owner signed in while it is stopped
+  const kept = await keptVersion();
+  if (kept?.pack === version.pack) {
     return;
   }
-  const wasTakenAway = isTakenAway();   // on a phone where the owner signed in while it is stopped
   try {
     await putInPlace(connection, version, before, howToBring);
   } finally {
